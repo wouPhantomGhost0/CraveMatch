@@ -29,7 +29,6 @@ const userSchema = new mongoose.Schema({
 
 const User = mongoose.model('User', userSchema);
 
-
 const memberSchema = new mongoose.Schema(
   {
     name: {
@@ -46,7 +45,7 @@ const memberSchema = new mongoose.Schema(
     budget: {
       type: String,
       trim: true,
-    default: '',
+      default: '',
     },
     cannotEat: {
       type: [String],
@@ -57,9 +56,8 @@ const memberSchema = new mongoose.Schema(
       default: false,
     },
   },
-  {_id: false}
+  { _id: false }
 );
-
 
 const roomSchema = new mongoose.Schema({
   code: {
@@ -80,6 +78,27 @@ const roomSchema = new mongoose.Schema({
   status: {
     type: String,
     default: 'lobby',
+  },
+  deadline: {
+    type: String,
+    default: 'Today, 5:00 P.M. GMT+8',
+  },
+  location: {
+    type: String,
+    default: 'Digos City',
+  },
+  votes: {
+    type: Map,
+    of: Number,
+    default: {},
+  },
+  topMatches: {
+    type: [mongoose.Schema.Types.Mixed],
+    default: [],
+  },
+  aiSummary: {
+    type: String,
+    default: '',
   },
   createdAt: {
     type: Date,

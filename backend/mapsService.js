@@ -1,19 +1,158 @@
-// backend/mapsService.js
-// SAMPLE DATA for now. Swap getNearbyRestaurants for a real places API later;
-// keep the same return shape so analytics.js keeps working.
+// backend/mapService.js
 const SAMPLE_RESTAURANTS = [
-  { id: 1, name: 'Lechon House',   cuisine: 'Filipino', avgPrice: 200, rating: 4.5, distanceKm: 1.0, contains: ['pork'] },
-  { id: 2, name: 'Pasta Place',    cuisine: 'Italian',  avgPrice: 220, rating: 4.2, distanceKm: 2.0, contains: ['dairy', 'gluten'] },
-  { id: 3, name: 'Steak Palace',   cuisine: 'Steakhouse', avgPrice: 600, rating: 4.9, distanceKm: 1.5, contains: [] },
-  { id: 4, name: 'Sushi Corner',   cuisine: 'Japanese', avgPrice: 350, rating: 4.4, distanceKm: 3.0, contains: ['shellfish', 'eggs'] },
-  { id: 5, name: 'Green Bowl',     cuisine: 'Healthy',  avgPrice: 180, rating: 4.1, distanceKm: 0.8, contains: [] },
-  { id: 6, name: 'Spice Route',    cuisine: 'Indian',   avgPrice: 240, rating: 4.3, distanceKm: 4.5, contains: ['dairy', 'spicy'] },
-  { id: 7, name: 'Burger Barn',    cuisine: 'American', avgPrice: 210, rating: 3.9, distanceKm: 2.2, contains: ['gluten', 'dairy'] },
-  { id: 8, name: 'Noodle Nest',    cuisine: 'Asian',    avgPrice: 160, rating: 4.0, distanceKm: 1.2, contains: ['gluten', 'eggs', 'peanuts'] },
+  {
+    id: 1,
+    name: 'Mixed Temptation Chinese Restaurant, Davao City',
+    shortName: 'Mixed Temptation Chinese Restaurant',
+    cuisine: 'Chinese & Dimsum',
+    avgPrice: 320,
+    priceRange: '₱280 – ₱550',
+    rating: 4.7,
+    distanceKm: 3.4,
+    location: 'Roxas Ave / Downtown, Davao City',
+    contains: ['shellfish', 'gluten', 'peanuts'],
+    about: 'Authentic Cantonese dishes, dimsum baskets, and family-style platters great for group sharing.',
+    image: 'https://images.unsplash.com/photo-1563245372-f21724e3856d?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 2,
+    name: 'The American Backyard, Digos City',
+    shortName: 'The American Backyard',
+    cuisine: 'American Grill & Burgers',
+    avgPrice: 300,
+    priceRange: '₱250 – ₱480',
+    rating: 4.6,
+    distanceKm: 1.1,
+    location: 'Rizal Avenue, Digos City',
+    contains: ['dairy', 'gluten', 'pork'],
+    about: 'Wood-accented grill house known for smoky ribs, handcrafted burgers, and loaded fries.',
+    image: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 3,
+    name: 'Baybayin',
+    shortName: 'Baybayin',
+    cuisine: 'Modern Filipino',
+    avgPrice: 260,
+    priceRange: '₱220 – ₱420',
+    rating: 4.5,
+    distanceKm: 2.3,
+    location: 'Coastal Road / Digos City',
+    contains: ['shellfish'],
+    about: 'Homegrown Filipino comfort dishes and local rice meals in a relaxed, breezy setting.',
+    image: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 4,
+    name: 'The Nook, Digos City',
+    shortName: 'The Nook, Digos City',
+    cuisine: 'Cafe & Comfort Food',
+    avgPrice: 240,
+    priceRange: '₱200 – ₱390',
+    rating: 4.4,
+    distanceKm: 1.8,
+    location: 'Quezon Avenue, Digos City',
+    contains: ['dairy', 'gluten', 'eggs'],
+    about: 'Cozy neighborhood cafe serving pasta, rice bowls, iced coffee, and shareable snacks.',
+    image: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 5,
+    name: "McDonald's, Digos City Branch",
+    shortName: "McDonald's, Digos City",
+    cuisine: 'Fast Food',
+    avgPrice: 180,
+    priceRange: '₱150 – ₱320',
+    rating: 4.3,
+    distanceKm: 1.2,
+    location: 'Rizal Avenue, Digos City',
+    contains: ['gluten', 'dairy'],
+    about: 'Quick, budget-friendly chicken meals, burgers, and group bundles right in town.',
+    image: 'https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 6,
+    name: 'Davao Bayfront Seafood & Grill',
+    shortName: 'Davao Bayfront Grill',
+    cuisine: 'Seafood & BBQ',
+    avgPrice: 360,
+    priceRange: '₱300 – ₱600',
+    rating: 4.6,
+    distanceKm: 4.6,
+    location: 'Times Beach, Davao City',
+    contains: ['shellfish'],
+    about: 'Fresh grilled tuna panga, kinilaw, and seaside tables for big group dinners.',
+    image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 7,
+    name: 'Kanto Ramen & Gyoza House',
+    shortName: 'Kanto Ramen House',
+    cuisine: 'Japanese',
+    avgPrice: 280,
+    priceRange: '₱240 – ₱430',
+    rating: 4.4,
+    distanceKm: 1.5,
+    location: 'Luna Street, Digos City',
+    contains: ['pork', 'gluten', 'eggs'],
+    about: 'Rich tonkotsu and miso bowls with crispy pan-fried gyoza.',
+    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 8,
+    name: 'Bricklane Woodfired Pizza & Pasta',
+    shortName: 'Bricklane Woodfired Pizza',
+    cuisine: 'Italian',
+    avgPrice: 310,
+    priceRange: '₱260 – ₱500',
+    rating: 4.5,
+    distanceKm: 3.9,
+    location: 'Obrero, Davao City',
+    contains: ['dairy', 'gluten'],
+    about: '14-inch hand-tossed pizzas and creamy baked pastas made for splitting with friends.',
+    image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 9,
+    name: 'Greenleaf Garden Bistro',
+    shortName: 'Greenleaf Garden Bistro',
+    cuisine: 'Healthy & Salads',
+    avgPrice: 230,
+    priceRange: '₱210 – ₱400',
+    rating: 4.2,
+    distanceKm: 2.0,
+    location: 'Tres de Mayo, Digos City',
+    contains: ['peanuts'],
+    about: 'Fresh grain bowls, grilled chicken wraps, and allergen-conscious plates.',
+    image: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 10,
+    name: 'Seoul Kitchen Samgyup & Bibimbap',
+    shortName: 'Seoul Kitchen',
+    cuisine: 'Korean',
+    avgPrice: 340,
+    priceRange: '₱299 – ₱549',
+    rating: 4.5,
+    distanceKm: 4.1,
+    location: 'Torres Street, Davao City',
+    contains: ['pork', 'gluten', 'spicy'],
+    about: 'Unlimited Korean BBQ sets, sizzling bibimbap, and customizable side dishes.',
+    image: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=900&q=80',
+  },
 ];
 
-async function getNearbyRestaurants({ radiusKm = 5 } = {}) {
-  return SAMPLE_RESTAURANTS.filter((r) => r.distanceKm <= radiusKm);
+async function getNearbyRestaurants({ radiusKm = 10, query = '' } = {}) {
+  const q = String(query || '').trim().toLowerCase();
+  return SAMPLE_RESTAURANTS.filter((r) => {
+    const withinRadius = r.distanceKm <= radiusKm;
+    const matchesQuery =
+      !q ||
+      r.name.toLowerCase().includes(q) ||
+      r.cuisine.toLowerCase().includes(q) ||
+      r.location.toLowerCase().includes(q);
+    return withinRadius && matchesQuery;
+  });
 }
 
 module.exports = { getNearbyRestaurants };

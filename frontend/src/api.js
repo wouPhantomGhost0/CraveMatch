@@ -39,3 +39,54 @@ export async function fetchUserRooms(user) {
   const data = await response.json();
   return Array.isArray(data) ? data : [];
 }
+
+export async function fetchRestaurants(radiusKm = 10, query = '') {
+  const params = new URLSearchParams({
+    radiusKm: String(radiusKm),
+    q: query,
+  });
+  const response = await fetch(`${API_URL}/restaurants?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error('Could not load restaurants');
+  }
+  return response.json();
+}
+
+export async function updateRoomSettings(roomCode, settings) {
+  const response = await fetch(`${API_URL}/rooms/${roomCode}/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Could not update room settings');
+  }
+  return data;
+}
+
+export async function submitSpotVote(roomCode, restaurantId, choice) {
+  const response = await fetch(`${API_URL}/rooms/${roomCode}/vote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ restaurantId, choice }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Could not record vote');
+  }
+  return data;
+}
+
+export async function computeRoomMatch(roomCode, clientVotes = {}) {
+  const response = await fetch(`${API_URL}/rooms/${roomCode}/match`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientVotes }),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Could not compute matches');
+  }
+  return data;
+}

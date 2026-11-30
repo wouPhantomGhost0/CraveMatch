@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-
 import {
   Users,
   Copy,
@@ -21,161 +20,185 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react';
+import {
+  fetchRestaurants,
+  updateRoomSettings,
+  submitSpotVote,
+  computeRoomMatch,
+} from './api';
 
 const QUICK_RESTRICTIONS = ['Pork', 'Shellfish', 'Gluten', 'Peanuts', 'Dairy', 'Eggs', 'Spicy'];
 
-const DINING_SPOTS = [
+const FALLBACK_SPOTS = [
   {
-    id: 'mixed-temptation',
+    id: 1,
     name: 'Mixed Temptation Chinese Restaurant, Davao City',
     shortName: 'Mixed Temptation Chinese Restaurant',
     location: 'Roxas Ave / Downtown, Davao City',
     distance: '3.4 km away',
+    distanceKm: 3.4,
     priceRange: '₱280 – ₱550',
-    minPrice: 280,
-    maxPrice: 550,
+    avgPrice: 320,
+    rating: 4.7,
     cuisine: 'Chinese & Dimsum',
-    allergens: ['Shellfish', 'Gluten', 'Peanuts'],
+    contains: ['shellfish', 'gluten', 'peanuts'],
     about: 'Authentic Cantonese dishes, dimsum baskets, and family-style platters great for group sharing.',
     image:
       'https://images.unsplash.com/photo-1563245372-f21724e3856d?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'american-backyard',
+    id: 2,
     name: 'The American Backyard, Digos City',
     shortName: 'The American Backyard',
     location: 'Rizal Avenue, Digos City',
     distance: '1.1 km away',
+    distanceKm: 1.1,
     priceRange: '₱250 – ₱480',
-    minPrice: 250,
-    maxPrice: 480,
+    avgPrice: 300,
+    rating: 4.6,
     cuisine: 'American Grill & Burgers',
-    allergens: ['Dairy', 'Gluten', 'Pork'],
+    contains: ['dairy', 'gluten', 'pork'],
     about: 'Wood-accented grill house known for smoky ribs, handcrafted burgers, and loaded fries.',
     image:
       'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'baybayin',
+    id: 3,
     name: 'Baybayin',
     shortName: 'Baybayin',
     location: 'Coastal Road / Digos City',
     distance: '2.3 km away',
+    distanceKm: 2.3,
     priceRange: '₱220 – ₱420',
-    minPrice: 220,
-    maxPrice: 420,
+    avgPrice: 260,
+    rating: 4.5,
     cuisine: 'Modern Filipino',
-    allergens: ['Shellfish'],
+    contains: ['shellfish'],
     about: 'Homegrown Filipino comfort dishes and local rice meals in a relaxed, breezy setting.',
     image:
       'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'the-nook-digos',
+    id: 4,
     name: 'The Nook, Digos City',
     shortName: 'The Nook, Digos City',
     location: 'Quezon Avenue, Digos City',
     distance: '1.8 km away',
+    distanceKm: 1.8,
     priceRange: '₱200 – ₱390',
-    minPrice: 200,
-    maxPrice: 390,
+    avgPrice: 240,
+    rating: 4.4,
     cuisine: 'Cafe & Comfort Food',
-    allergens: ['Dairy', 'Gluten', 'Eggs'],
+    contains: ['dairy', 'gluten', 'eggs'],
     about: 'Cozy neighborhood cafe serving pasta, rice bowls, iced coffee, and shareable snacks.',
     image:
       'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'mcdo-digos',
+    id: 5,
     name: "McDonald's, Digos City Branch",
     shortName: "McDonald's, Digos City",
     location: 'Rizal Avenue, Digos City',
     distance: '1.2 km away',
+    distanceKm: 1.2,
     priceRange: '₱150 – ₱320',
-    minPrice: 150,
-    maxPrice: 320,
+    avgPrice: 180,
+    rating: 4.3,
     cuisine: 'Fast Food',
-    allergens: ['Gluten', 'Dairy'],
+    contains: ['gluten', 'dairy'],
     about: 'Quick, budget-friendly chicken meals, burgers, and group bundles right in town.',
     image:
       'https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'davao-seafood-grill',
+    id: 6,
     name: 'Davao Bayfront Seafood & Grill',
     shortName: 'Davao Bayfront Grill',
     location: 'Times Beach, Davao City',
     distance: '4.6 km away',
+    distanceKm: 4.6,
     priceRange: '₱300 – ₱600',
-    minPrice: 300,
-    maxPrice: 600,
+    avgPrice: 360,
+    rating: 4.6,
     cuisine: 'Seafood & BBQ',
-    allergens: ['Shellfish'],
+    contains: ['shellfish'],
     about: 'Fresh grilled tuna panga, kinilaw, and seaside tables for big group dinners.',
     image:
       'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'kanto-ramen',
+    id: 7,
     name: 'Kanto Ramen & Gyoza House',
     shortName: 'Kanto Ramen House',
     location: 'Luna Street, Digos City',
     distance: '1.5 km away',
+    distanceKm: 1.5,
     priceRange: '₱240 – ₱430',
-    minPrice: 240,
-    maxPrice: 430,
+    avgPrice: 280,
+    rating: 4.4,
     cuisine: 'Japanese',
-    allergens: ['Pork', 'Gluten', 'Eggs'],
+    contains: ['pork', 'gluten', 'eggs'],
     about: 'Rich tonkotsu and miso bowls with crispy pan-fried gyoza.',
     image:
       'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'bricklane-pizza',
+    id: 8,
     name: 'Bricklane Woodfired Pizza & Pasta',
     shortName: 'Bricklane Woodfired Pizza',
     location: 'Obrero, Davao City',
     distance: '3.9 km away',
+    distanceKm: 3.9,
     priceRange: '₱260 – ₱500',
-    minPrice: 260,
-    maxPrice: 500,
+    avgPrice: 310,
+    rating: 4.5,
     cuisine: 'Italian',
-    allergens: ['Dairy', 'Gluten'],
+    contains: ['dairy', 'gluten'],
     about: '14-inch hand-tossed pizzas and creamy baked pastas made for splitting with friends.',
     image:
       'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'greenleaf-bistro',
+    id: 9,
     name: 'Greenleaf Garden Bistro',
     shortName: 'Greenleaf Garden Bistro',
     location: 'Tres de Mayo, Digos City',
     distance: '2.0 km away',
+    distanceKm: 2.0,
     priceRange: '₱210 – ₱400',
-    minPrice: 210,
-    maxPrice: 400,
+    avgPrice: 230,
+    rating: 4.2,
     cuisine: 'Healthy & Salads',
-    allergens: ['Peanuts'],
+    contains: ['peanuts'],
     about: 'Fresh grain bowls, grilled chicken wraps, and allergen-conscious plates.',
     image:
       'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80',
   },
   {
-    id: 'seoul-kitchen',
+    id: 10,
     name: 'Seoul Kitchen Samgyup & Bibimbap',
     shortName: 'Seoul Kitchen',
     location: 'Torres Street, Davao City',
     distance: '4.1 km away',
+    distanceKm: 4.1,
     priceRange: '₱299 – ₱549',
-    minPrice: 299,
-    maxPrice: 549,
+    avgPrice: 340,
+    rating: 4.5,
     cuisine: 'Korean',
-    allergens: ['Pork', 'Gluten', 'Spicy'],
+    contains: ['pork', 'gluten', 'spicy'],
     about: 'Unlimited Korean BBQ sets, sizzling bibimbap, and customizable side dishes.',
     image:
       'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=900&q=80',
   },
 ];
+
+const normalizeSpot = (spot) => ({
+  ...spot,
+  shortName: spot.shortName || spot.name,
+  distance: spot.distance || `${spot.distanceKm ?? 1.5} km away`,
+  priceRange: spot.priceRange || `₱${spot.avgPrice ?? 250}`,
+  allergens: spot.allergens || spot.contains || [],
+});
 
 const matchesUser = (member, currentUser) => {
   if (!member || !currentUser) return false;
@@ -202,6 +225,9 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [loading, setLoading] = useState(true);
   const [lobbyError, setLobbyError] = useState('');
 
+  // Dining spots loaded from backend mapService
+  const [diningSpots, setDiningSpots] = useState(() => FALLBACK_SPOTS.map(normalizeSpot));
+
   // Views inside an active room: 'lobby' | 'rate' | 'results' | 'analytics'
   const [subView, setSubView] = useState('lobby');
   const [analyticsTab, setAnalyticsTab] = useState('prematch');
@@ -211,7 +237,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [inviting, setInviting] = useState(false);
   const [editMembersMode, setEditMembersMode] = useState(false);
 
-  // Local room metadata (stored per room code so it works seamlessly with current backend)
+  // Synced room metadata (stored in MongoDB + cached locally)
   const [deadline, setDeadline] = useState(() => {
     return localStorage.getItem(`cm_deadline_${roomCode}`) || 'Today, 5:00 P.M. GMT+8';
   });
@@ -227,12 +253,31 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
-  // Rate Spots (1/10 to 10/10) state
+  // Rate Spots (1/10 to 10/10) + Gemini Match state
   const [spotIndex, setSpotIndex] = useState(0);
   const [votes, setVotes] = useState({}); // { [spotId]: 'yes' | 'no' }
   const [rankedResults, setRankedResults] = useState([]);
+  const [aiSummary, setAiSummary] = useState('');
+  const [matchingAi, setMatchingAi] = useState(false);
 
   const initializedPrefs = useRef(false);
+
+  // Load nearby restaurants from backend mapService
+  useEffect(() => {
+    let active = true;
+    fetchRestaurants(10)
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) {
+          setDiningSpots(list.map(normalizeSpot));
+        }
+      })
+      .catch(() => {
+        // Keep fallback spots if backend restaurant endpoint is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchRoom = useCallback(async () => {
     try {
@@ -242,6 +287,21 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
       if (response.ok) {
         setRoom(data);
         setLobbyError('');
+
+        if (data.deadline) {
+          setDeadline(data.deadline);
+          localStorage.setItem(`cm_deadline_${roomCode}`, data.deadline);
+        }
+        if (data.location && !initializedPrefs.current) {
+          setLocationPref(data.location);
+          localStorage.setItem(`cm_location_${roomCode}`, data.location);
+        }
+        if (Array.isArray(data.topMatches) && data.topMatches.length > 0 && rankedResults.length === 0) {
+          setRankedResults(data.topMatches.map(normalizeSpot));
+        }
+        if (data.aiSummary && !aiSummary) {
+          setAiSummary(data.aiSummary);
+        }
 
         if (!initializedPrefs.current && Array.isArray(data.members)) {
           const me = data.members.find((m) => matchesUser(m, currentUser));
@@ -259,7 +319,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     } finally {
       setLoading(false);
     }
-  }, [roomCode, currentUser]);
+  }, [roomCode, currentUser, rankedResults.length, aiSummary]);
 
   useEffect(() => {
     initializedPrefs.current = false;
@@ -282,11 +342,13 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const handleDeadlineChange = (val) => {
     setDeadline(val);
     localStorage.setItem(`cm_deadline_${roomCode}`, val);
+    updateRoomSettings(roomCode, { deadline: val }).catch(() => {});
   };
 
   const handleLocationChange = (val) => {
     setLocationPref(val);
     localStorage.setItem(`cm_location_${roomCode}`, val);
+    updateRoomSettings(roomCode, { location: val }).catch(() => {});
   };
 
   const handlePermanentLeave = async () => {
@@ -315,7 +377,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     }
   };
 
-const handleRemoveMember = async (member) => {
+  const handleRemoveMember = async (member) => {
     try {
       const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/leave`, {
         method: 'POST',
@@ -391,6 +453,7 @@ const handleRemoveMember = async (member) => {
           email: currentUser.email,
           budget: budget.trim(),
           cannotEat,
+          location: locationPref.trim(),
         }),
       });
       const data = await response.json();
@@ -420,68 +483,95 @@ const handleRemoveMember = async (member) => {
     }
   };
 
-const computeMatchResults = (finalVotes) => {
+  const computeFallbackResults = (finalVotes) => {
     const members = room?.members || [];
     const budgets = members.map((m) => parseBudgetNumber(m.budget));
     const avgBudget =
       budgets.length > 0 ? budgets.reduce((a, b) => a + b, 0) / budgets.length : 350;
-
     const allRestrictions = members.flatMap((m) => m.cannotEat || []).map((r) => r.toLowerCase());
 
-    const scored = DINING_SPOTS.map((spot) => {
+    const scored = diningSpots.map((spot) => {
       let score = 62;
-
-      // Vote bonus
       if (finalVotes[spot.id] === 'yes') score += 26;
       else score -= 12;
-
-      // Budget alignment
-      if (spot.minPrice <= avgBudget) score += 8;
+      if ((spot.avgPrice || 250) <= avgBudget) score += 8;
       else score -= 6;
-
-      // Location preference match
-      if (
-        locationPref &&
-        spot.location.toLowerCase().includes(locationPref.trim().toLowerCase())
-      ) {
+      if (locationPref && spot.location.toLowerCase().includes(locationPref.trim().toLowerCase())) {
         score += 5;
       }
-
-      // Allergen penalty
-      const conflictCount = spot.allergens.filter((a) =>
+      const conflictCount = (spot.allergens || []).filter((a) =>
         allRestrictions.includes(a.toLowerCase())
       ).length;
       score -= conflictCount * 4;
-
       const clamped = Math.max(48, Math.min(98, Math.round(score)));
       return { ...spot, matchScore: clamped };
     });
 
     scored.sort((a, b) => b.matchScore - a.matchScore);
-    setRankedResults(scored);
+    return scored;
+  };
 
-    if (scored[0] && onSaveHistory) {
-      onSaveHistory({
-        lobbyCode: roomCode,
-        restaurantName: scored[0].shortName,
-        matchScore: scored[0].matchScore,
-        schedule: deadline,
-        image: scored[0].image,
-        reminderSet: false,
-      });
+  const runBackendAndGeminiMatch = async (finalVotes) => {
+    setMatchingAi(true);
+    try {
+      const matchData = await computeRoomMatch(roomCode, finalVotes);
+      const normalizedMatches = (matchData.topMatches || []).map(normalizeSpot);
+
+      if (normalizedMatches.length > 0) {
+        setRankedResults(normalizedMatches);
+      } else {
+        setRankedResults(computeFallbackResults(finalVotes));
+      }
+
+      if (matchData.aiSummary) {
+        setAiSummary(matchData.aiSummary);
+      }
+      if (matchData.room) {
+        setRoom(matchData.room);
+      }
+
+      const winner = normalizedMatches[0];
+      if (winner && onSaveHistory) {
+        onSaveHistory({
+          lobbyCode: roomCode,
+          restaurantName: winner.shortName,
+          matchScore: winner.matchScore,
+          schedule: deadline,
+          image: winner.image,
+          reminderSet: false,
+        });
+      }
+    } catch {
+      const fallback = computeFallbackResults(finalVotes);
+      setRankedResults(fallback);
+      if (fallback[0] && onSaveHistory) {
+        onSaveHistory({
+          lobbyCode: roomCode,
+          restaurantName: fallback[0].shortName,
+          matchScore: fallback[0].matchScore,
+          schedule: deadline,
+          image: fallback[0].image,
+          reminderSet: false,
+        });
+      }
+    } finally {
+      setMatchingAi(false);
     }
   };
 
-const handleVoteSpot = (choice) => {
-    const currentSpot = DINING_SPOTS[spotIndex];
+  const handleVoteSpot = async (choice) => {
+    const currentSpot = diningSpots[spotIndex];
     const updatedVotes = { ...votes, [currentSpot.id]: choice };
     setVotes(updatedVotes);
 
-    if (spotIndex + 1 < DINING_SPOTS.length) {
+    // Record swipe vote in MongoDB
+    submitSpotVote(roomCode, currentSpot.id, choice).catch(() => {});
+
+    if (spotIndex + 1 < diningSpots.length) {
       setSpotIndex(spotIndex + 1);
     } else {
-      computeMatchResults(updatedVotes);
       setSubView('results');
+      await runBackendAndGeminiMatch(updatedVotes);
     }
   };
 
@@ -503,7 +593,7 @@ const handleVoteSpot = (choice) => {
 
   // ==================== SUBVIEW 2: RATE SPOTS (1/10 to 10/10) ====================
   if (subView === 'rate') {
-    const spot = DINING_SPOTS[spotIndex];
+    const spot = diningSpots[spotIndex] || diningSpots[0];
     return (
       <main className="page-container">
         <div
@@ -528,7 +618,7 @@ const handleVoteSpot = (choice) => {
               border: '1.5px solid #fed7aa',
             }}
           >
-            {spotIndex + 1} / {DINING_SPOTS.length}
+            {spotIndex + 1} / {diningSpots.length}
           </span>
         </div>
 
@@ -692,7 +782,7 @@ const handleVoteSpot = (choice) => {
     );
   }
 
-// ==================== SUBVIEW 3: RESULTS PAGE (10/10) ====================
+  // ==================== SUBVIEW 3: RESULTS PAGE (10/10) ====================
   if (subView === 'results') {
     const topMatches = rankedResults.slice(0, 5);
     return (
@@ -709,7 +799,7 @@ const handleVoteSpot = (choice) => {
               border: '1.5px solid #fed7aa',
             }}
           >
-            10 / 10
+            {diningSpots.length} / {diningSpots.length}
           </span>
         </div>
 
@@ -723,71 +813,112 @@ const handleVoteSpot = (choice) => {
             flexDirection: 'column',
             gap: '1rem',
             maxWidth: '860px',
-            margin: '0 auto 2rem',
+            margin: '0 auto 1.5rem',
           }}
         >
-          {topMatches.map((spot, idx) => (
+          {matchingAi && topMatches.length === 0 ? (
+            <div className="cm-card" style={{ padding: '2rem', textAlign: 'center' }}>
+              <p style={{ color: '#64748b', fontWeight: 700 }}>
+                Calculating group rankings and generating AI recommendation...
+              </p>
+            </div>
+          ) : (
+            topMatches.map((spot, idx) => (
+              <div
+                key={spot.id}
+                className="cm-card"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '64px 72px 1fr 125px',
+                  alignItems: 'center',
+                  gap: '1rem',
+                  padding: '0.9rem 1.25rem',
+                  border: idx === 0 ? '2px solid #f97316' : '1.5px solid #fed7aa',
+                  background: idx === 0 ? '#fffaf5' : '#ffffff',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '1.35rem',
+                    fontWeight: 900,
+                    color: idx === 0 ? '#f97316' : '#334155',
+                    textAlign: 'center',
+                  }}
+                >
+                  #{idx + 1}
+                </div>
+
+                <img
+                  src={spot.image}
+                  alt={spot.shortName}
+                  style={{
+                    width: '64px',
+                    height: '64px',
+                    borderRadius: '12px',
+                    objectFit: 'cover',
+                    border: '1px solid #fed7aa',
+                  }}
+                />
+
+                <div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                    {spot.shortName}
+                  </div>
+                  <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '0.15rem' }}>
+                    {spot.location} &bull; {spot.priceRange}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    textAlign: 'center',
+                    padding: '0.55rem',
+                    borderRadius: '12px',
+                    background: idx === 0 ? '#f97316' : '#fff7ed',
+                    color: idx === 0 ? '#ffffff' : '#f97316',
+                    fontWeight: 800,
+                  }}
+                >
+                  <div style={{ fontSize: '1.2rem', lineHeight: 1.1 }}>{spot.matchScore}%</div>
+                  <div style={{ fontSize: '0.72rem', letterSpacing: '0.06em' }}>MATCH</div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Gemini AI Recommendation Explanation */}
+        {(matchingAi || aiSummary) && (
+          <div
+            className="cm-card"
+            style={{
+              maxWidth: '860px',
+              margin: '0 auto 2rem',
+              padding: '1.25rem 1.5rem',
+              background: '#fffaf5',
+              border: '1.5px solid #fed7aa',
+            }}
+          >
             <div
-              key={spot.id}
-              className="cm-card"
               style={{
-                display: 'grid',
-                gridTemplateColumns: '64px 72px 1fr 125px',
+                display: 'flex',
                 alignItems: 'center',
-                gap: '1rem',
-                padding: '0.9rem 1.25rem',
-                border: idx === 0 ? '2px solid #f97316' : '1.5px solid #fed7aa',
-                background: idx === 0 ? '#fffaf5' : '#ffffff',
+                gap: '0.45rem',
+                fontSize: '0.82rem',
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                color: '#f97316',
+                marginBottom: '0.45rem',
               }}
             >
-              <div
-                style={{
-                  fontSize: '1.35rem',
-                  fontWeight: 900,
-                  color: idx === 0 ? '#f97316' : '#334155',
-                  textAlign: 'center',
-                }}
-              >
-                #{idx + 1}
-              </div>
-
-              <img
-                src={spot.image}
-                alt={spot.shortName}
-                style={{
-                  width: '64px',
-                  height: '64px',
-                  borderRadius: '12px',
-                  objectFit: 'cover',
-                  border: '1px solid #fed7aa',
-                }}
-              />
-
-              <div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
-                  {spot.shortName}
-                </div>
-                <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '0.15rem' }}>
-                  {spot.location} &bull; {spot.priceRange}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  textAlign: 'center',
-                  padding: '0.55rem',
-                  borderRadius: '12px',
-                  background: idx === 0 ? '#f97316' : '#fff7ed',
-                  color: idx === 0 ? '#ffffff' : '#f97316',
-                  fontWeight: 800,
-                }}
-              >
-                <div style={{ fontSize: '1.2rem', lineHeight: 1.1 }}>{spot.matchScore}%</div>
-                <div style={{ fontSize: '0.72rem', letterSpacing: '0.06em' }}>MATCH</div>
-              </div>
+              <Sparkles size={15} /> AI GROUP RECOMMENDATION
             </div>
-          ))}
-        </div>
+            <p style={{ fontSize: '0.92rem', color: '#334155', lineHeight: 1.6, margin: 0 }}>
+              {matchingAi ? 'Analyzing group preferences and votes...' : aiSummary}
+            </p>
+          </div>
+        )}
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
           <button
@@ -809,7 +940,7 @@ const handleVoteSpot = (choice) => {
     );
   }
 
-// ==================== SUBVIEW 4: GROUP ANALYTICS (PREMATCH & POSTMATCH) ====================
+  // ==================== SUBVIEW 4: GROUP ANALYTICS (PREMATCH & POSTMATCH) ====================
   if (subView === 'analytics') {
     const members = room?.members || [];
     const totalMembers = Math.max(1, members.length);
@@ -1078,7 +1209,7 @@ const handleVoteSpot = (choice) => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {members.map((m, idx) => {
                   const yesCount = Object.values(votes).filter((v) => v === 'yes').length || 6;
-                  const pct = Math.min(100, Math.round((yesCount / DINING_SPOTS.length) * 100));
+                  const pct = Math.min(100, Math.round((yesCount / diningSpots.length) * 100));
                   return (
                     <div key={`${m.name}-${idx}`}>
                       <div
@@ -1092,7 +1223,7 @@ const handleVoteSpot = (choice) => {
                       >
                         <span>@{m.name}</span>
                         <span style={{ color: '#f97316' }}>
-                          {yesCount}/{DINING_SPOTS.length} Approved
+                          {yesCount}/{diningSpots.length} Approved
                         </span>
                       </div>
                       <div
@@ -1165,12 +1296,21 @@ const handleVoteSpot = (choice) => {
                 TOP MATCH SUMMARY
               </h3>
               <p style={{ fontSize: '0.92rem', color: '#334155', lineHeight: 1.6 }}>
-                Your lobby <strong>{roomCode}</strong> achieved a top restaurant consensus of{' '}
-                <strong style={{ color: '#f97316' }}>
-                  {rankedResults[0]?.matchScore || 94}%
-                </strong>{' '}
-                for <strong>{rankedResults[0]?.shortName || 'Mixed Temptation Chinese Restaurant'}</strong>
-                .
+                {aiSummary ? (
+                  aiSummary
+                ) : (
+                  <>
+                    Your lobby <strong>{roomCode}</strong> achieved a top restaurant consensus of{' '}
+                    <strong style={{ color: '#f97316' }}>
+                      {rankedResults[0]?.matchScore || 94}%
+                    </strong>{' '}
+                    for{' '}
+                    <strong>
+                      {rankedResults[0]?.shortName || 'Mixed Temptation Chinese Restaurant'}
+                    </strong>
+                    .
+                  </>
+                )}
               </p>
               {rankedResults.length === 0 && (
                 <button
@@ -1179,7 +1319,7 @@ const handleVoteSpot = (choice) => {
                   style={{ marginTop: '1rem', width: '100%' }}
                   onClick={() => setSubView('rate')}
                 >
-                  Start Rating 10 Spots Now
+                  Start Rating {diningSpots.length} Spots Now
                 </button>
               )}
             </div>
@@ -1188,7 +1328,8 @@ const handleVoteSpot = (choice) => {
       </main>
     );
   }
-// ==================== SUBVIEW 1: LOBBY ROOM (HOST & MEMBER) ====================
+
+  // ==================== SUBVIEW 1: LOBBY ROOM (HOST & MEMBER) ====================
   return (
     <main className="page-container">
       {/* Top Bar: Back + Lobby Title + Copy/Leave */}
@@ -1475,7 +1616,7 @@ const handleVoteSpot = (choice) => {
             </div>
           </div>
 
-<button
+          <button
             type="button"
             className="cm-btn-outline"
             style={{ width: '100%', marginTop: '1.25rem' }}
@@ -1662,4 +1803,4 @@ const handleVoteSpot = (choice) => {
   );
 }
 
-export default RoomLobby;      
+export default RoomLobby;
