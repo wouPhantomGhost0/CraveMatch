@@ -22,6 +22,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+import {
+  fetchRoomRestaurants,
+  submitRoomVote,
+  generateRecommendations,
+} from './api';
+
 const QUICK_RESTRICTIONS = ['Pork', 'Shellfish', 'Gluten', 'Peanuts', 'Dairy', 'Eggs', 'Spicy'];
 
 const DINING_SPOTS = [
@@ -177,6 +183,43 @@ const DINING_SPOTS = [
   },
 ];
 
+const CUISINE_IMAGES = {
+  Filipino: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80',
+  Italian: 'https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=900&q=80',
+  Steakhouse: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80',
+  Japanese: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=900&q=80',
+  Healthy: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80',
+  Indian: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=900&q=80',
+  American: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=80',
+  Asian: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
+};
+
+function formatBackendSpot(spot) {
+  return {
+    id: spot.id,
+    name: spot.name,
+    shortName: spot.name,
+    location: spot.location || 'Nearby',
+    distance: spot.distanceKm != null ? `${spot.distanceKm} km away` : 'Nearby',
+    priceRange: spot.avgPrice != null ? `₱${spot.avgPrice} avg` : 'Price varies',
+    minPrice: spot.avgPrice || 0,
+    maxPrice: spot.avgPrice || 0,
+    cuisine: spot.cuisine || 'Restaurant',
+    allergens: spot.contains || [],
+    about:
+      spot.about ||
+      `${spot.cuisine} spot rated ${spot.rating || '4.0'}★ (${spot.distanceKm ?? '?'} km away).`,
+    image:
+      spot.image ||
+      CUISINE_IMAGES[spot.cuisine] ||
+      'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+    rating: spot.rating,
+    score: spot.score,
+    voteCount: spot.voteCount ?? 0,
+    totalMembers: spot.totalMembers ?? 1,
+  };
+}
+
 const matchesUser = (member, currentUser) => {
   if (!member || !currentUser) return false;
   const emailMatch =
@@ -231,6 +274,9 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [spotIndex, setSpotIndex] = useState(0);
   const [votes, setVotes] = useState({}); // { [spotId]: 'yes' | 'no' }
   const [rankedResults, setRankedResults] = useState([]);
+
+  const [spots, setSpots] = useState(DINING_SPOTS);
+  const [aiExplanation, setAiExplanation] = useState('');
 
   const initializedPrefs = useRef(false);
 
@@ -410,77 +456,83 @@ const handleRemoveMember = async (member) => {
     }
   };
 
+  const startRatingSession = async () => {
+    try {
+      setLobbyError('');
+      const data = await fetchRoomRestaurants(roomCode);
+      const formatted = (data.restaurants || []).map(formatBackendSpot);
+
+      if (formatted.length ===0){
+        setLobbyError('No restaurants match everyone’s current budget and food restrictions.');
+        return;
+      }
+
+      setSpots(formatted);
+      setSpotIndex(0);
+      setVotes({});
+      setSubView('rate');
+    } catch (err) {
+      setLobbyError(err.message || 'Could not load restaurants from server.')
+    }
+  };
+
   const handleSaveAndStartMatching = async (e) => {
     e.preventDefault();
     const ok = await savePreferencesToBackend();
     if (ok) {
-      setSpotIndex(0);
-      setVotes({});
-      setSubView('rate');
+      await startRatingSession();
     }
   };
 
-const computeMatchResults = (finalVotes) => {
-    const members = room?.members || [];
-    const budgets = members.map((m) => parseBudgetNumber(m.budget));
-    const avgBudget =
-      budgets.length > 0 ? budgets.reduce((a, b) => a + b, 0) / budgets.length : 350;
+  const computeMatchResults = async () => {
+    try {
+      const data = await generateRecommendations(roomCode);
+      const formatted = (data.recommendations || []).map((spot) => ({
+        ...formatBackendSpot(spot),
+        matchScore: Math.max(50, Math.min(99, Math.round(spot.score || 70))),
+      }));
 
-    const allRestrictions = members.flatMap((m) => m.cannotEat || []).map((r) => r.toLowerCase());
+      setRankedResults(formatted);
+      setAiExplanation(data.aiExplanation || '');
 
-    const scored = DINING_SPOTS.map((spot) => {
-      let score = 62;
-
-      // Vote bonus
-      if (finalVotes[spot.id] === 'yes') score += 26;
-      else score -= 12;
-
-      // Budget alignment
-      if (spot.minPrice <= avgBudget) score += 8;
-      else score -= 6;
-
-      // Location preference match
-      if (
-        locationPref &&
-        spot.location.toLowerCase().includes(locationPref.trim().toLowerCase())
-      ) {
-        score += 5;
+      if (formatted[0] && onSaveHistory) {
+        onSaveHistory({
+          lobbyCode: roomCode,
+          restaurantName: formatted[0].shortName,
+          matchScore: formatted[0].matchScore,
+          schedule: deadline,
+          image: formatted[0].image,
+          reminderSet: false,
+        });
       }
-
-      // Allergen penalty
-      const conflictCount = spot.allergens.filter((a) =>
-        allRestrictions.includes(a.toLowerCase())
-      ).length;
-      score -= conflictCount * 4;
-
-      const clamped = Math.max(48, Math.min(98, Math.round(score)));
-      return { ...spot, matchScore: clamped };
-    });
-
-    scored.sort((a, b) => b.matchScore - a.matchScore);
-    setRankedResults(scored);
-
-    if (scored[0] && onSaveHistory) {
-      onSaveHistory({
-        lobbyCode: roomCode,
-        restaurantName: scored[0].shortName,
-        matchScore: scored[0].matchScore,
-        schedule: deadline,
-        image: scored[0].image,
-        reminderSet: false,
-      });
+    } catch (err) {
+      console.error('Failed to generate recommendations:', err);
+      setLobbyError(err.message || 'Could not load final recommendations.');
     }
   };
 
-const handleVoteSpot = (choice) => {
-    const currentSpot = DINING_SPOTS[spotIndex];
+  const handleVoteSpot = async (choice) => {
+    const currentSpot = spots[spotIndex];
+    if (!currentSpot) return;
+
     const updatedVotes = { ...votes, [currentSpot.id]: choice };
     setVotes(updatedVotes);
 
-    if (spotIndex + 1 < DINING_SPOTS.length) {
+    try {
+      await submitRoomVote(roomCode, {
+        name: currentUser?.name,
+        email: currentUser?.email,
+        restaurantId: currentSpot.id,
+        liked: choice === 'yes',
+      });
+    } catch (err) {
+      console.error('Failed to save vote:', err);
+    }
+
+    if (spotIndex + 1 < spots.length) {
       setSpotIndex(spotIndex + 1);
     } else {
-      computeMatchResults(updatedVotes);
+      await computeMatchResults();
       setSubView('results');
     }
   };
@@ -503,7 +555,7 @@ const handleVoteSpot = (choice) => {
 
   // ==================== SUBVIEW 2: RATE SPOTS (1/10 to 10/10) ====================
   if (subView === 'rate') {
-    const spot = DINING_SPOTS[spotIndex];
+    const spot = spots[spotIndex];
     return (
       <main className="page-container">
         <div
@@ -528,7 +580,7 @@ const handleVoteSpot = (choice) => {
               border: '1.5px solid #fed7aa',
             }}
           >
-            {spotIndex + 1} / {DINING_SPOTS.length}
+            {spotIndex + 1} / {spots.length}
           </span>
         </div>
 
@@ -709,13 +761,31 @@ const handleVoteSpot = (choice) => {
               border: '1.5px solid #fed7aa',
             }}
           >
-            10 / 10
+            {spots.length} / {spots.length}
           </span>
         </div>
 
         <h1 className="page-title" style={{ marginBottom: '1.75rem' }}>
           RESULTS
         </h1>
+
+        {aiExplanation && (
+          <div
+            style={{
+              maxWidth: '860px',
+              margin: '0 auto 1.25rem',
+              padding: '0.9rem 1.15rem',
+              borderRadius: '14px',
+              background: '#fff7ed',
+              border: '1.5px solid #fed7aa',
+              color: '#7c2d12',
+              fontSize: '0.95rem',
+              lineHeight: 1.5,
+            }}
+            >
+              <strong>AI Match Insight:</strong> {aiExplanation}
+            </div>
+        )}
 
         <div
           style={{
@@ -768,7 +838,7 @@ const handleVoteSpot = (choice) => {
                   {spot.shortName}
                 </div>
                 <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '0.15rem' }}>
-                  {spot.location} &bull; {spot.priceRange}
+                  {spot.location} &bull; {spot.priceRange} &bull; {spot.voteCount}/{spot.totalMembers} votes
                 </div>
               </div>
 
@@ -1078,7 +1148,7 @@ const handleVoteSpot = (choice) => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {members.map((m, idx) => {
                   const yesCount = Object.values(votes).filter((v) => v === 'yes').length || 6;
-                  const pct = Math.min(100, Math.round((yesCount / DINING_SPOTS.length) * 100));
+                  const pct = Math.min(100, Math.round((yesCount / spots.length) * 100));
                   return (
                     <div key={`${m.name}-${idx}`}>
                       <div
@@ -1092,7 +1162,7 @@ const handleVoteSpot = (choice) => {
                       >
                         <span>@{m.name}</span>
                         <span style={{ color: '#f97316' }}>
-                          {yesCount}/{DINING_SPOTS.length} Approved
+                          {yesCount}/{spots.length} Approved
                         </span>
                       </div>
                       <div
@@ -1177,9 +1247,9 @@ const handleVoteSpot = (choice) => {
                   type="button"
                   className="cm-btn-orange"
                   style={{ marginTop: '1rem', width: '100%' }}
-                  onClick={() => setSubView('rate')}
+                  onClick={startRatingSession}
                 >
-                  Start Rating 10 Spots Now
+                  Start Rating Restaurants Now
                 </button>
               )}
             </div>

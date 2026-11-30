@@ -34,10 +34,21 @@ function rankRestaurants(restaurants, members, options = {}) {
     if (groupBudget !== null && r.avgPrice > groupBudget) continue;  // too expensive
     if (radiusKm !== null && r.distanceKm > radiusKm) continue;      // too far
 
-    const rating = (r.rating || 0) * 10;                             // 0-50
-    const likes = (votes[r.id] || 0) * 10;                           // swipe-right count
-    const near = radiusKm ? (1 - r.distanceKm / radiusKm) * 10 : 0;  // 0-10
-    ranked.push({ ...r, score: Math.round(rating + likes + near) });
+
+
+    const memberCount = Math.max(1, members.length);
+    const voteCount = votes[r.id] || 0;
+    const voteShare = Math.min(1, (votes[r.id] || 0) / memberCount);
+    const votePts = voteShare * 80;
+    const ratingPts = ((r.rating || 0)/5) * 12; // for tie-breaker
+    const nearPts = radiusKm ? Math.max(0, 1 - r.distanceKm / radiusKm) * 8:0; // for tie-breaker
+
+    ranked.push({
+      ...r,
+      voteCount,
+      totalMembers: memberCount,
+      score: Math.round(votePts + ratingPts + nearPts),
+    });
   }
 
   ranked.sort((a, b) => b.score - a.score);

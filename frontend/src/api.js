@@ -39,3 +39,41 @@ export async function fetchUserRooms(user) {
   const data = await response.json();
   return Array.isArray(data) ? data : [];
 }
+
+
+
+export async function fetchRoomRestaurants(code, radiusKm) {
+  const query = radiusKm ? `?radiusKm=${encodeURIComponent(radiusKm)}` : '';
+  const response = await fetch(`${API_URL}/rooms/${code}/restaurants${query}`);
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to load restaurants');
+  }
+  return data;
+}
+
+export async function submitRoomVote(code, {name, email, restaurantId, liked = true}) {
+  const response = await fetch(`${API_URL}/rooms/${code}/vote`, {
+    method: 'POST',
+    headers: {'Content-Type' : 'application/json'},
+    body: JSON.stringify({name, email, restaurantId, liked}),
+  });
+  const data = await response.json();
+  if(!response.ok){
+    throw new Error(data.message || 'Failed to save vote');
+  }
+  return data;
+}
+
+export async function generateRecommendations(code, radiusKm) {
+  const response = await fetch(`${API_URL}/rooms/${code}/recommend`, {
+    method: 'POST',
+    headers: {'Content-Type' : 'application/json'},
+    body: JSON.stringify(radiusKm ? {radiusKm} : {}),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to generate recommendations');
+  }
+  return data;
+}

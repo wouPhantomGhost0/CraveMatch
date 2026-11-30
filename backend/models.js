@@ -56,6 +56,10 @@ const memberSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    likedRestaurants: {
+      type: [Number],
+      default: [],
+    },
   },
   {_id: false}
 );
@@ -80,6 +84,18 @@ const roomSchema = new mongoose.Schema({
   status: {
     type: String,
     default: 'lobby',
+  },
+  radiusKm: {
+    type: Number,
+    default: 5,
+  },
+  recommendations: {
+    type: [mongoose.Schema.Types.Mixed],
+    default: [],
+  },
+  aiExplanation: {
+    type: String,
+    default: '',
   },
   createdAt: {
     type: Date,
