@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const { User, Room } = require('./models');
-const { getNearbyRestaurants } = require('./mapsService');
+const { getNearbyRestaurants } = require('./mapService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
 const { explainTopPicks } = require('./aiService');
 
