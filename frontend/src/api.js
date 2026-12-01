@@ -1,92 +1,140 @@
-const API_URL = 'http://localhost:5000/api';
+const API_BASE = 'http://localhost:5000/api';
 
+async function parseJsonSafe(response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      `Backend returned an invalid response (HTTP ${response.status}). Restart node server.js on port 5000.`
+    );
+  }
+}
+
+// ==================== AUTH & GMAIL OTP ====================
 export async function loginUser(email, password) {
-  const response = await fetch(`${API_URL}/auth/login`, {
+  const response = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Login failed');
-  }
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Invalid email or password.');
   return data;
 }
 
-export async function signupUser(name, email, password) {
-  const response = await fetch(`${API_URL}/auth/signup`, {
+export async function sendGmailCode(name, email) {
+  const response = await fetch(`${API_BASE}/auth/send-gmail-code`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({ name, email }),
   });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Sign up failed');
-  }
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not send Gmail verification code.');
   return data;
 }
 
-export async function fetchUserRooms(user) {
-  if (!user) return [];
-  const params = new URLSearchParams({
-    name: user.name || '',
-    email: user.email || '',
+export async function signupUser(name, email, password, verificationCode) {
+  const response = await fetch(`${API_BASE}/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, password, verificationCode }),
   });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not create account.');
+  return data;
+}
 
-  const response = await fetch(`${API_URL}/my-rooms?${params.toString()}`);
-  const data = await response.json();
+// ==================== ROOMS & RESTAURANTS ====================
+export async function fetchUserRooms(user) {
+  const params = new URLSearchParams();
+  if (user?.email) params.set('email', user.email);
+  if (user?.name) params.set('name', user.name);
+  const response = await fetch(`${API_BASE}/my-rooms?${params.toString()}`);
+  const data = await parseJsonSafe(response);
+  if (!response.ok) return [];
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchRestaurants(radiusKm = 10, query = '') {
-  const params = new URLSearchParams({
-    radiusKm: String(radiusKm),
-    q: query,
-  });
-  const response = await fetch(`${API_URL}/restaurants?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error('Could not load restaurants');
-  }
-  return response.json();
+export async function fetchRestaurants(params = {}) {
+  const query = new URLSearchParams(params).toString();
+  const response = await fetch(`${API_BASE}/restaurants${query ? `?${query}` : ''}`);
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not load restaurants.');
+  return data;
 }
 
-export async function updateRoomSettings(roomCode, settings) {
-  const response = await fetch(`${API_URL}/rooms/${roomCode}/settings`, {
+export async function fetchRoom(code) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`);
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Room not found.');
+  return data;
+}
+
+export async function joinRoom(code, payload) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not join room.');
+  return data;
+}
+
+export async function updateRoomSettings(code, settings) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Could not update room settings');
-  }
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not update room settings.');
   return data;
 }
 
-export async function submitSpotVote(roomCode, restaurantId, choice) {
-  const response = await fetch(`${API_URL}/rooms/${roomCode}/vote`, {
+export async function updateMemberPreferences(code, preferences) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preferences),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not save preferences.');
+  return data;
+}
+
+export async function submitSpotVote(code, restaurantId, choice) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/vote`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ restaurantId, choice }),
   });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Could not record vote');
-  }
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not record vote.');
   return data;
 }
 
-export async function computeRoomMatch(roomCode, clientVotes = {}) {
-  const response = await fetch(`${API_URL}/rooms/${roomCode}/match`, {
+export const submitRoomVote = submitSpotVote;
+
+export async function computeRoomMatch(code, clientVotes = {}) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/match`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clientVotes }),
   });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Could not compute matches');
-  }
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not compute matches.');
+  return data;
+}
+
+export async function leaveRoom(code, user) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/leave`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: user?.name, email: user?.email }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not leave room.');
   return data;
 }

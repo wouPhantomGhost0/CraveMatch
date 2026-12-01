@@ -13,10 +13,30 @@ import {
   CheckCircle2,
   LogOut,
   ShieldCheck,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  MailCheck,
 } from 'lucide-react';
 import HomeMenu from './HomeMenu';
 import RoomLobby from './RoomLobby';
-import { loginUser, signupUser, fetchUserRooms } from './api';
+import { loginUser, signupUser, sendGmailCode, fetchUserRooms } from './api';
+
+const isStrictGmail = (email) => {
+  const cleaned = String(email || '').trim().toLowerCase();
+  if (!cleaned.endsWith('@gmail.com')) return false;
+  const local = cleaned.slice(0, -10);
+  if (local.length < 6 || local.length > 30) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  return /^[a-z0-9.]+$/.test(local);
+};
+
+const generateStrongPassword = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  return Array.from({ length: 12 }, () =>
+    chars[Math.floor(Math.random() * chars.length)]
+  ).join('');
+};
 
 export const FEATURED_SPOTS = [
   {
@@ -64,6 +84,11 @@ function App() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpNotice, setOtpNotice] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -86,6 +111,7 @@ function App() {
   const navigateTo = (nextPage) => {
     setError('');
     setRoomError('');
+    setOtpNotice('');
     setPrevPage(page);
     setPage(nextPage);
     if (nextPage !== 'room') {
@@ -132,11 +158,39 @@ function App() {
     setTimeout(() => setNotifyFeedback(''), 2500);
   };
 
+  const handleSendVerificationCode = async () => {
+    setError('');
+    setOtpNotice('');
+    if (!name.trim()) {
+      setError('Please enter a unique username first.');
+      return;
+    }
+    if (!isStrictGmail(email)) {
+      setError('Please enter a real @gmail.com address (6–30 characters before @gmail.com).');
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      const res = await sendGmailCode(name.trim(), email.trim());
+      setOtpSent(true);
+      setOtpNotice(res.message);
+    } catch (err) {
+      setError(err.message || 'Could not verify Gmail address.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setError('');
     if (!email.trim() || !password.trim()) {
       setError('Please enter your email address and password.');
+      return;
+    }
+    if (!isStrictGmail(email)) {
+      setError('Please enter a valid @gmail.com address.');
       return;
     }
 
@@ -147,9 +201,10 @@ function App() {
         name: userData.name || email.split('@')[0],
         email: userData.email || email.trim(),
       });
+      setPassword('');
+      setShowPassword(false);
       setPage('home');
     } catch (err) {
-      // Fallback if backend user isn't registered yet during local testing
       if (err.message?.includes('Failed to fetch')) {
         setError('Cannot reach the server. Make sure node server.js is running.');
       } else {
@@ -164,17 +219,35 @@ function App() {
     e.preventDefault();
     setError('');
     if (!name.trim() || !email.trim() || !password.trim()) {
-      setError('Please fill in your full name, email address, and password.');
+      setError('Please fill in your unique username, Gmail address, and password.');
+      return;
+    }
+    if (!isStrictGmail(email)) {
+      setError('Only real @gmail.com addresses are allowed.');
+      return;
+    }
+    if (!otpSent || !verificationCode.trim()) {
+      setError('Please verify your real Gmail inbox first by clicking "SEND CODE".');
       return;
     }
 
     setAuthLoading(true);
     try {
-      const userData = await signupUser(name.trim(), email.trim(), password);
+      const userData = await signupUser(
+        name.trim(),
+        email.trim(),
+        password,
+        verificationCode.trim()
+      );
       setCurrentUser({
         name: userData.name || name.trim(),
         email: userData.email || email.trim(),
       });
+      setPassword('');
+      setShowPassword(false);
+      setVerificationCode('');
+      setOtpSent(false);
+      setOtpNotice('');
       setPage('home');
     } catch (err) {
       if (err.message?.includes('Failed to fetch')) {
@@ -191,6 +264,11 @@ function App() {
     setCurrentUser(null);
     setActiveRoom(null);
     setMyRooms([]);
+    setPassword('');
+    setShowPassword(false);
+    setVerificationCode('');
+    setOtpSent(false);
+    setOtpNotice('');
     setPage('welcome');
   };
 
@@ -242,7 +320,8 @@ function App() {
       setRoomError('Cannot reach the server. Make sure node server.js is running.');
     }
   };
-// ==================== SHARED TOP & BOTTOM BARS ====================
+
+  // ==================== SHARED TOP & BOTTOM BARS ====================
   const renderTopNav = () => (
     <header className="top-nav">
       <button
@@ -317,33 +396,11 @@ function App() {
     </header>
   );
 
-  const renderBottomNav = () => (
-    <footer className="bottom-nav">
-      <div className="bottom-nav-group">
-        <button
-          type="button"
-          className={`nav-link-btn ${page === 'about' ? 'active' : ''}`}
-          onClick={() => navigateTo('about')}
-        >
-          ABOUT US
-        </button>
-        <button
-          type="button"
-          className={`nav-link-btn ${page === 'services' ? 'active' : ''}`}
-          onClick={() => navigateTo('services')}
-        >
-          SERVICES
-        </button>
-        <button
-          type="button"
-          className={`nav-link-btn ${page === 'settings' ? 'active' : ''}`}
-          onClick={() => navigateTo('settings')}
-        >
-          SETTINGS
-        </button>
-      </div>
+  const renderBottomNav = () => {
+    if (!currentUser) return null;
 
-      {currentUser && (
+    return (
+      <footer className="bottom-nav" style={{ justifyContent: 'flex-end' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#64748b' }}>
             Signed in as <strong style={{ color: '#0f172a' }}>{currentUser.name}</strong>
@@ -357,10 +414,11 @@ function App() {
             <LogOut size={14} /> Log Out
           </button>
         </div>
-      )}
-    </footer>
-  );
-// ==================== ACTIVE ROOM LOBBY / SWIPER / RESULTS / ANALYTICS ====================
+      </footer>
+    );
+  };
+
+  // ==================== ACTIVE ROOM LOBBY / SWIPER / RESULTS / ANALYTICS ====================
   if (currentUser && activeRoom) {
     return (
       <div className="app-shell">
@@ -379,7 +437,8 @@ function App() {
       </div>
     );
   }
-// ==================== LOGGED-IN PAGES ====================
+
+  // ==================== LOGGED-IN PAGES ====================
   if (currentUser) {
     const hostedLobbies = myRooms.filter(
       (r) =>
@@ -697,7 +756,8 @@ function App() {
             </div>
           </main>
         )}
-{page === 'history' && (
+
+        {page === 'history' && (
           <main className="page-container">
             <h1 className="page-title" style={{ marginBottom: '0.4rem' }}>
               RESTAURANT HISTORY
@@ -759,7 +819,7 @@ function App() {
                           objectFit: 'cover',
                           border: '1px solid #fed7aa',
                         }}
-/>
+                      />
                       <div>
                         <div style={{ fontWeight: 800, fontSize: '1.1rem', color: '#0f172a' }}>
                           {item.restaurantName}
@@ -796,7 +856,8 @@ function App() {
       </div>
     );
   }
-// ==================== PUBLIC PAGES (WELCOME, LOGIN, REGISTER, INFO) ====================
+
+  // ==================== PUBLIC PAGES (WELCOME, LOGIN, REGISTER, INFO) ====================
   return (
     <div className="app-shell">
       {renderTopNav()}
@@ -886,13 +947,33 @@ function App() {
                 </div>
                 <div>
                   <label className="field-label">PASSWORD</label>
-                  <input
-                    type="password"
-                    className="cm-input"
-                    placeholder="your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      className="cm-input"
+                      style={{ paddingRight: '2.6rem' }}
+                      placeholder="your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: '0.75rem',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -928,38 +1009,129 @@ function App() {
               <div className="auth-two-col">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                   <div>
-                    <label className="field-label">FULL NAME:</label>
+                    <label className="field-label">UNIQUE USERNAME:</label>
                     <input
                       type="text"
                       className="cm-input"
-                      placeholder="your name"
+                      placeholder="your unique username"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                     />
                   </div>
                   <div>
-                    <label className="field-label">EMAIL ADDRESS</label>
-                    <input
-                      type="email"
-                      className="cm-input"
-                      placeholder="youremail@gmail.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
+                    <label className="field-label">REAL GMAIL ADDRESS</label>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <input
+                        type="email"
+                        className="cm-input"
+                        placeholder="youremail@gmail.com"
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          setOtpSent(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="cm-btn-outline"
+                        style={{ whiteSpace: 'nowrap', padding: '0 0.85rem', fontSize: '0.78rem' }}
+                        onClick={handleSendVerificationCode}
+                        disabled={sendingOtp}
+                      >
+                        <MailCheck size={15} />
+                        {sendingOtp ? 'SENDING...' : otpSent ? 'RESEND' : 'SEND CODE'}
+                      </button>
+                    </div>
                   </div>
+
+                  {otpSent && (
+                    <div>
+                      <label className="field-label">6-DIGIT GMAIL VERIFICATION CODE</label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        className="cm-input"
+                        placeholder="Enter 6-digit code from Gmail"
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="field-label">PASSWORD</label>
-                  <input
-                    type="password"
-                    className="cm-input"
-                    placeholder="your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      className="cm-input"
+                      style={{ paddingRight: '2.6rem' }}
+                      placeholder="your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: '0.75rem',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPassword(generateStrongPassword());
+                      setShowPassword(true);
+                    }}
+                    style={{
+                      marginTop: '0.55rem',
+                      background: '#fff7ed',
+                      border: '1px solid #fed7aa',
+                      color: '#f97316',
+                      borderRadius: '8px',
+                      padding: '0.4rem 0.75rem',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                    }}
+                  >
+                    <RefreshCw size={13} /> Prefill Strong Password
+                  </button>
                 </div>
               </div>
+
+              {otpNotice && (
+                <div
+                  style={{
+                    background: '#ecfdf5',
+                    border: '1px solid #a7f3d0',
+                    color: '#059669',
+                    padding: '0.7rem 1rem',
+                    borderRadius: '10px',
+                    textAlign: 'center',
+                    fontWeight: 600,
+                    fontSize: '0.86rem',
+                    marginBottom: '1rem',
+                  }}
+                >
+                  {otpNotice}
+                </div>
+              )}
 
               {error && <div className="error-banner">{error}</div>}
 

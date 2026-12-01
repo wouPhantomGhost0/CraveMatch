@@ -3,8 +3,9 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
+const nodemailer = require('nodemailer');
 const { User, Room } = require('./models');
-const { getNearbyRestaurants } = require('./mapService');
+const { getNearbyRestaurants } = require('./mapsService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
 const { explainTopPicks } = require('./aiService');
 
@@ -18,22 +19,152 @@ mongoose
   .then(() => console.log('Connected to MongoDB'))
   .catch((err) => console.error('MongoDB connection error:', err));
 
-// SIGN UP ROUTE
+// Strict Google Gmail format rules (6-30 chars, no leading/trailing/consecutive dots)
+function isStrictGmailFormat(email) {
+  const cleaned = String(email || '').trim().toLowerCase();
+  if (!cleaned.endsWith('@gmail.com')) return false;
+  const local = cleaned.slice(0, -10);
+  if (local.length < 6 || local.length > 30) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  return /^[a-z0-9.]+$/.test(local);
+}
+
+// In-memory store for 6-digit Gmail OTP codes (expires in 10 minutes)
+const pendingGmailOtps = new Map();
+
+// STEP 1: SEND 6-DIGIT VERIFICATION CODE TO REAL GMAIL INBOX
+app.post('/api/auth/send-gmail-code', async (req, res) => {
+  try {
+    const cleanName = String(req.body.name || '').trim();
+    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+
+    if (!cleanName || cleanName.length < 2) {
+      return res.status(400).json({ message: 'Please enter a valid username (at least 2 characters).' });
+    }
+
+    if (!isStrictGmailFormat(cleanEmail)) {
+      return res.status(400).json({
+        message: 'Please enter a valid @gmail.com address (6–30 characters before @gmail.com).',
+      });
+    }
+
+    // Check unique username (case-insensitive)
+    const escapedName = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const takenUsername = await User.findOne({
+      name: { $regex: new RegExp(`^${escapedName}$`, 'i') },
+    });
+    if (takenUsername) {
+      return res.status(400).json({
+        message: `Username "${cleanName}" is already taken. Please choose a new unique username.`,
+      });
+    }
+
+    // Check existing Gmail
+    const existingEmail = await User.findOne({ email: cleanEmail });
+    if (existingEmail) {
+      return res.status(400).json({ message: 'This Gmail address is already registered.' });
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    pendingGmailOtps.set(cleanEmail, {
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
+    if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: process.env.GMAIL_USER,
+          pass: process.env.GMAIL_APP_PASSWORD,
+        },
+      });
+
+      await transporter.sendMail({
+        from: `"CraveMatch" <${process.env.GMAIL_USER}>`,
+        to: cleanEmail,
+        subject: 'CraveMatch — Your Real Gmail Verification Code',
+        text: `Hi ${cleanName},\n\nYour CraveMatch verification code is: ${code}\n\nThis code expires in 10 minutes.`,
+      });
+
+      return res.json({
+        sent: true,
+        message: `Verification code sent to ${cleanEmail}. Check your Gmail inbox!`,
+      });
+    }
+
+    // Fallback when GMAIL_USER / GMAIL_APP_PASSWORD are not yet configured in .env
+    console.log(`[CraveMatch Gmail OTP] Code for ${cleanEmail}: ${code}`);
+    return res.json({
+      sent: true,
+      devMode: true,
+      message: `Verification code generated for ${cleanEmail}. (Check backend console or configure GMAIL_USER in .env)`,
+    });
+  } catch (err) {
+    console.error('Send Gmail OTP error:', err);
+    res.status(500).json({ message: 'Could not send verification code to that Gmail address.' });
+  }
+});
+
+// STEP 2: SIGN UP ROUTE (REQUIRES VERIFIED GMAIL CODE + UNIQUE USERNAME)
 app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const cleanName = String(req.body.name || '').trim();
+    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    const verificationCode = String(req.body.verificationCode || '').trim();
 
-    const existingUser = await User.findOne({ email });
+    if (!cleanName || !cleanEmail || !password) {
+      return res.status(400).json({ message: 'Full name, Gmail address, and password are required.' });
+    }
+
+    if (!isStrictGmailFormat(cleanEmail)) {
+      return res.status(400).json({
+        message: 'Only real @gmail.com addresses are allowed.',
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+
+    // Verify 6-digit Gmail OTP so fake/made-up Gmail accounts cannot register
+    const record = pendingGmailOtps.get(cleanEmail);
+    if (!record || Date.now() > record.expiresAt) {
+      return res.status(400).json({
+        message: 'Please click "Send Verification Code" and verify your real Gmail inbox first.',
+      });
+    }
+    if (record.code !== verificationCode) {
+      return res.status(400).json({
+        message: 'Invalid verification code. Please check your Gmail inbox and try again.',
+      });
+    }
+
+    // Enforce unique username (case-insensitive)
+    const escapedName = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existingUsername = await User.findOne({
+      name: { $regex: new RegExp(`^${escapedName}$`, 'i') },
+    });
+    if (existingUsername) {
+      return res.status(400).json({
+        message: `Username "${cleanName}" is already taken. Must be a new unique username.`,
+      });
+    }
+
+    const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
       return res.status(400).json({ message: 'Email is already registered.' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const newUser = await User.create({
-      name,
-      email,
+      name: cleanName,
+      email: cleanEmail,
       password: hashedPassword,
     });
+
+    pendingGmailOtps.delete(cleanEmail);
 
     res.status(201).json({
       id: newUser._id,
@@ -41,6 +172,9 @@ app.post('/api/auth/signup', async (req, res) => {
       email: newUser.email,
     });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).json({ message: 'That username or Gmail is already taken.' });
+    }
     res.status(500).json({ message: 'Server error during sign up.' });
   }
 });
@@ -48,9 +182,14 @@ app.post('/api/auth/signup', async (req, res) => {
 // LOG IN ROUTE
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+    const { password } = req.body;
 
-    const user = await User.findOne({ email });
+    if (!isStrictGmailFormat(cleanEmail)) {
+      return res.status(400).json({ message: 'Please sign in with a valid @gmail.com address.' });
+    }
+
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(400).json({ message: 'Invalid email or password.' });
     }
