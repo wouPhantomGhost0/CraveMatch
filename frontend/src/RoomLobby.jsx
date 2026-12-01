@@ -220,6 +220,15 @@ const parseBudgetNumber = (rawBudget) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 350;
 };
 
+const isStrictGmailFormat = (email) => {
+  const cleaned = String(email || '').trim().toLowerCase();
+  if (!cleaned.endsWith('@gmail.com')) return false;
+  const local = cleaned.slice(0, -10);
+  if (local.length < 6 || local.length > 30) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  return /^[a-z0-9.]+$/.test(local);
+};
+
 function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [room, setRoom] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -398,17 +407,21 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
 
   const handleAddMember = async (e) => {
     e.preventDefault();
-    const trimmed = inviteInput.trim();
-    if (!trimmed) return;
+    const cleanedEmail = inviteInput.trim().toLowerCase();
+    if (!cleanedEmail) return;
+
+    if (!isStrictGmailFormat(cleanedEmail)) {
+      setLobbyError('Only registered @gmail.com accounts can be added to the lobby.');
+      return;
+    }
 
     setInviting(true);
     setLobbyError('');
     try {
-      const isEmail = trimmed.includes('@');
       const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(isEmail ? { email: trimmed } : { name: trimmed }),
+        body: JSON.stringify({ email: cleanedEmail }),
       });
       const data = await response.json();
 
@@ -416,7 +429,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
         setRoom(data);
         setInviteInput('');
       } else {
-        setLobbyError(data.message || 'Could not add member.');
+        setLobbyError(data.message || 'No registered account found with that Gmail.');
       }
     } catch {
       setLobbyError('Server error adding member.');
@@ -2020,15 +2033,15 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
           marginBottom: '1.5rem',
         }}
       >
-        {/* Host: Add People | Member: Group Invite Info */}
+        {/* Host: Add People (Registered Gmail Only) | Member: Group Invite Info */}
         {isHost ? (
           <form onSubmit={handleAddMember} className="cm-card" style={{ padding: '1.25rem' }}>
-            <label className="field-label">ADD PEOPLE</label>
+            <label className="field-label">ADD PEOPLE (REGISTERED GMAIL ONLY)</label>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <input
-                type="text"
+                type="email"
                 className="cm-input"
-                placeholder="eg. @gmail.com or username"
+                placeholder="Enter registered @gmail.com"
                 value={inviteInput}
                 onChange={(e) => setInviteInput(e.target.value)}
               />

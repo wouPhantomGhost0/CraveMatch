@@ -272,7 +272,7 @@ app.get('/api/rooms/:code', async (req, res) => {
   }
 });
 
-// JOIN A ROOM OR INVITE A MEMBER BY USERNAME OR EMAIL
+// JOIN A ROOM OR INVITE A MEMBER (STRICTLY REGISTERED @GMAIL.COM ACCOUNTS ONLY)
 app.post('/api/rooms/:code/join', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
@@ -282,25 +282,34 @@ app.post('/api/rooms/:code/join', async (req, res) => {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    const rawInput = (req.body.name || req.body.email || '').trim();
-    if (!rawInput) {
-      return res.status(400).json({ message: 'Please enter a name or email' });
+    const cleanedEmail = String(req.body.email || '').trim().toLowerCase();
+
+    // 1. Block plain usernames or non-Gmail addresses
+    if (!isStrictGmailFormat(cleanedEmail)) {
+      return res.status(400).json({
+        message: 'Only registered @gmail.com accounts can be added to the lobby.',
+      });
     }
 
-    const isEmail = rawInput.includes('@');
-    const memberEmail = (req.body.email || (isEmail ? rawInput : '')).trim().toLowerCase();
-    const memberName = (req.body.name || (isEmail ? rawInput.split('@')[0] : rawInput)).trim();
+    // 2. Verify this Gmail address actually has a registered User account in MongoDB
+    const registeredUser = await User.findOne({ email: cleanedEmail });
+    if (!registeredUser) {
+      return res.status(404).json({
+        message: 'No registered CraveMatch account found with that Gmail address.',
+      });
+    }
 
+    // 3. Prevent duplicate entries for the same registered user
     const existingMember = room.members.find(
       (m) =>
-        (memberEmail && m.email.toLowerCase() === memberEmail) ||
-        m.name.toLowerCase() === memberName.toLowerCase()
+        (m.email && m.email.toLowerCase() === registeredUser.email.toLowerCase()) ||
+        m.name.toLowerCase() === registeredUser.name.toLowerCase()
     );
 
     if (!existingMember) {
       room.members.push({
-        name: memberName,
-        email: memberEmail,
+        name: registeredUser.name,
+        email: registeredUser.email,
         budget: '',
         cannotEat: [],
         isHost: false,
@@ -308,12 +317,12 @@ app.post('/api/rooms/:code/join', async (req, res) => {
       await room.save();
     } else {
       let updated = false;
-      if (memberEmail && !existingMember.email) {
-        existingMember.email = memberEmail;
+      if (!existingMember.email) {
+        existingMember.email = registeredUser.email;
         updated = true;
       }
-      if (req.body.name && existingMember.name !== memberName) {
-        existingMember.name = memberName;
+      if (existingMember.name !== registeredUser.name) {
+        existingMember.name = registeredUser.name;
         updated = true;
       }
       if (updated) await room.save();
