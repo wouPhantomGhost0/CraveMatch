@@ -7,7 +7,6 @@ import {
   MapPin,
   Bell,
   Calendar,
-  Clock,
   Users,
   Sparkles,
   CheckCircle2,
@@ -36,6 +35,23 @@ const generateStrongPassword = () => {
   return Array.from({ length: 12 }, () =>
     chars[Math.floor(Math.random() * chars.length)]
   ).join('');
+};
+
+const clearAllCookiesAndSession = () => {
+  try {
+    sessionStorage.clear();
+    localStorage.removeItem('cravematch_user');
+    localStorage.removeItem('cravematch_token');
+    document.cookie.split(';').forEach((cookie) => {
+      const eqPos = cookie.indexOf('=');
+      const cookieName = eqPos > -1 ? cookie.slice(0, eqPos).trim() : cookie.trim();
+      if (cookieName) {
+        document.cookie = `${cookieName}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+      }
+    });
+  } catch {
+    // Ignore storage access errors in restricted browser contexts
+  }
 };
 
 export const FEATURED_SPOTS = [
@@ -80,7 +96,8 @@ function App() {
   const [page, setPage] = useState('welcome');
   const [prevPage, setPrevPage] = useState('welcome');
 
-  // Auth form states
+  // Auth form states (reset on every logout or login/register visit)
+  const [authSessionKey, setAuthSessionKey] = useState(() => Date.now());
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -108,10 +125,25 @@ function App() {
   });
   const [notifyFeedback, setNotifyFeedback] = useState('');
 
+  const resetAuthFields = useCallback(() => {
+    setName('');
+    setEmail('');
+    setPassword('');
+    setShowPassword(false);
+    setVerificationCode('');
+    setOtpSent(false);
+    setOtpNotice('');
+    setError('');
+    setAuthSessionKey(Date.now());
+  }, []);
+
   const navigateTo = (nextPage) => {
     setError('');
     setRoomError('');
     setOtpNotice('');
+    if (nextPage === 'login' || nextPage === 'register' || nextPage === 'welcome') {
+      resetAuthFields();
+    }
     setPrevPage(page);
     setPage(nextPage);
     if (nextPage !== 'room') {
@@ -197,12 +229,14 @@ function App() {
     setAuthLoading(true);
     try {
       const userData = await loginUser(email.trim(), password);
+      const loggedInEmail = userData.email || email.trim();
+      const loggedInName = userData.name || loggedInEmail.split('@')[0];
+
+      resetAuthFields();
       setCurrentUser({
-        name: userData.name || email.split('@')[0],
-        email: userData.email || email.trim(),
+        name: loggedInName,
+        email: loggedInEmail,
       });
-      setPassword('');
-      setShowPassword(false);
       setPage('home');
     } catch (err) {
       if (err.message?.includes('Failed to fetch')) {
@@ -239,15 +273,14 @@ function App() {
         password,
         verificationCode.trim()
       );
+      const registeredEmail = userData.email || email.trim();
+      const registeredName = userData.name || name.trim();
+
+      resetAuthFields();
       setCurrentUser({
-        name: userData.name || name.trim(),
-        email: userData.email || email.trim(),
+        name: registeredName,
+        email: registeredEmail,
       });
-      setPassword('');
-      setShowPassword(false);
-      setVerificationCode('');
-      setOtpSent(false);
-      setOtpNotice('');
       setPage('home');
     } catch (err) {
       if (err.message?.includes('Failed to fetch')) {
@@ -261,14 +294,12 @@ function App() {
   };
 
   const handleLogout = () => {
+    clearAllCookiesAndSession();
     setCurrentUser(null);
     setActiveRoom(null);
     setMyRooms([]);
-    setPassword('');
-    setShowPassword(false);
-    setVerificationCode('');
-    setOtpSent(false);
-    setOtpNotice('');
+    setRoomError('');
+    resetAuthFields();
     setPage('welcome');
   };
 
@@ -569,7 +600,7 @@ function App() {
                     height="330"
                     style={{ border: 0, display: 'block' }}
                     loading="lazy"
-                    src={`https://www.openstreetmap.org/export/embed.html?bbox=125.30%2C6.70%2C125.68%2C7.12&layer=mapnik&marker=6.7497%2C125.3572`}
+                    src="https://www.openstreetmap.org/export/embed.html?bbox=125.30%2C6.70%2C125.68%2C7.12&layer=mapnik&marker=6.7497%2C125.3572"
                   />
                 </div>
 
@@ -933,12 +964,14 @@ function App() {
               LOGIN
             </h1>
 
-            <form onSubmit={handleLoginSubmit}>
+            <form key={`login-${authSessionKey}`} onSubmit={handleLoginSubmit} autoComplete="off">
               <div className="auth-two-col">
                 <div>
                   <label className="field-label">EMAIL ADDRESS</label>
                   <input
                     type="email"
+                    name={`cm_login_email_${authSessionKey}`}
+                    autoComplete="off"
                     className="cm-input"
                     placeholder="youremail@gmail.com"
                     value={email}
@@ -950,6 +983,8 @@ function App() {
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      name={`cm_login_pass_${authSessionKey}`}
+                      autoComplete="new-password"
                       className="cm-input"
                       style={{ paddingRight: '2.6rem' }}
                       placeholder="your password"
@@ -1005,13 +1040,19 @@ function App() {
               REGISTER
             </h1>
 
-            <form onSubmit={handleRegisterSubmit}>
+            <form
+              key={`register-${authSessionKey}`}
+              onSubmit={handleRegisterSubmit}
+              autoComplete="off"
+            >
               <div className="auth-two-col">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                   <div>
                     <label className="field-label">UNIQUE USERNAME:</label>
                     <input
                       type="text"
+                      name={`cm_reg_user_${authSessionKey}`}
+                      autoComplete="off"
                       className="cm-input"
                       placeholder="your unique username"
                       value={name}
@@ -1023,6 +1064,8 @@ function App() {
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input
                         type="email"
+                        name={`cm_reg_email_${authSessionKey}`}
+                        autoComplete="off"
                         className="cm-input"
                         placeholder="youremail@gmail.com"
                         value={email}
@@ -1049,6 +1092,8 @@ function App() {
                       <label className="field-label">6-DIGIT GMAIL VERIFICATION CODE</label>
                       <input
                         type="text"
+                        name={`cm_reg_otp_${authSessionKey}`}
+                        autoComplete="one-time-code"
                         maxLength={6}
                         className="cm-input"
                         placeholder="Enter 6-digit code from Gmail"
@@ -1064,6 +1109,8 @@ function App() {
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      name={`cm_reg_pass_${authSessionKey}`}
+                      autoComplete="new-password"
                       className="cm-input"
                       style={{ paddingRight: '2.6rem' }}
                       placeholder="your password"
