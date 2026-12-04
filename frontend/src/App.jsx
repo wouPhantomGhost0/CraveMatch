@@ -1,6 +1,6 @@
+import LogoMark from './LogoMark';
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Utensils,
   ArrowLeft,
   ArrowRight,
   Search,
@@ -360,9 +360,7 @@ function App() {
         className="brand-logo-btn"
         onClick={() => navigateTo(currentUser ? 'home' : 'welcome')}
       >
-        <span className="brand-badge">
-          <Utensils size={20} />
-        </span>
+                <LogoMark size={36} />
         <span className="brand-script">
           Crave<span>Match</span>
         </span>
