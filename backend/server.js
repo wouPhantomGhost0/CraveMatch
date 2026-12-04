@@ -4,7 +4,9 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const {User, Room} = require('./models');
-
+const { getNearbyRestaurants } = require('./mapsService');
+const { rankRestaurants } = require('./analytics');
+const { explainTopPicks } = require('./aiService');
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -257,6 +259,32 @@ app.get('/api/my-rooms', async(req, res) => {
     res.status(500).json({message: 'Server error loading your rooms.'});
   }
 });
+// GET THE GROUP'S TOP 3 RESTAURANTS + AI EXPLANATION
+app.post('/api/rooms/:code/results', async (req, res) => {
+  try {
+    const code = req.params.code.toUpperCase().trim();
+    const room = await Room.findOne({ code });
+    if (!room) {
+      return res.status(404).json({ message: 'Room not found.' });
+    }
 
+    const radiusKm = Number(req.body.radiusKm) || 5;
+    const votes = req.body.votes || {};
+
+    const restaurants = await getNearbyRestaurants({ radiusKm });
+    const ranked = rankRestaurants(restaurants, room.members, { radiusKm, votes });
+    const explanation = await explainTopPicks(ranked.top, ranked);
+
+    res.json({
+      groupBudget: ranked.groupBudget,
+      restrictions: ranked.restrictions,
+      top: ranked.top,
+      explanation,
+    });
+  } catch (err) {
+    console.error('Results error:', err);
+    res.status(500).json({ message: 'Server error building results.' });
+  }
+});
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
