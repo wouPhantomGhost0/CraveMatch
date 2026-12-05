@@ -10,7 +10,7 @@ export function useDiningSpots(fallbackSpots) {
   useEffect(() => {
     let active = true;
 
-    fetchRestaurants(10)
+    fetchRestaurants({ limit: 200 })
       .then((list) => {
         if (active && Array.isArray(list) && list.length > 0) {
           setDiningSpots(list.map(normalizeSpot));
