@@ -7,7 +7,7 @@ const nodemailer = require('nodemailer');
 const { User, Room } = require('./models');
 const { getNearbyRestaurants } = require('./mapsService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
-const { explainTopPicks } = require('./aiService');
+const { explainTopPicks, interpretDiningRequest } = require('./aiService');
 
 const app = express();
 app.use(cors());
@@ -220,6 +220,99 @@ app.get('/api/restaurants', async (req, res) => {
   } catch (err) {
     console.error('Fetch restaurants error:', err);
     res.status(500).json({ message: 'Server error loading restaurants.' });
+  }
+});
+
+app.post('/api/ai-finder/search', async (req, res) => {
+  const message = String((req.body && req.body.message) || '').trim();
+
+  if (!message) {
+    return res.status(400).json({ message: 'Please describe what you are looking for.' });
+  }
+
+  if (message.length > 1000) {
+    return res.status(400).json({ message: 'Please keep your request under 1000 characters.' });
+  }
+
+  try {
+    const rawPreviousPreferences = req.body && req.body.previousPreferences;
+    const previousPreferences =
+      rawPreviousPreferences &&
+      typeof rawPreviousPreferences === 'object' &&
+      !Array.isArray(rawPreviousPreferences)
+        ? rawPreviousPreferences
+        : {};
+
+    const preferences = await interpretDiningRequest(message, previousPreferences);
+    const restaurants = await getNearbyRestaurants({ radiusKm: 100 });
+
+    const matches = restaurants.filter((restaurant) => {
+      const locationText = `${restaurant.name || ''} ${restaurant.location || ''}`.toLowerCase();
+
+      if (
+        preferences.location &&
+        !locationText.includes(preferences.location.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        preferences.maxBudget !== null &&
+        Number(restaurant.avgPrice) > preferences.maxBudget
+      ) {
+        return false;
+      }
+
+      const ingredients = (restaurant.contains || []).map((item) =>
+        String(item).toLowerCase()
+      );
+
+      if (
+        preferences.avoids.some((avoid) =>
+          ingredients.includes(avoid.toLowerCase())
+        )
+      ) {
+        return false;
+      }
+
+      const searchableText = [
+        restaurant.name,
+        restaurant.cuisine,
+        restaurant.about,
+        ...(restaurant.menuTags || []),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      if (
+        preferences.wants.length > 0 &&
+        !preferences.wants.some((want) =>
+          searchableText.includes(want.toLowerCase())
+        )
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const results = matches
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 10);
+
+    return res.json({
+      preferences,
+      restaurants: results,
+      reply: results.length
+        ? `I found ${results.length} restaurant option(s) matching your request.`
+        : 'I could not find a match for all those preferences. You could adjust the location or budget; your avoid list remains in effect.',
+    });
+  } catch (error) {
+    console.error('AI Finder search error:', error);
+    return res.status(502).json({
+      message: 'AI Finder could not process your request. Check the backend log for details.',
+    });
   }
 });
 

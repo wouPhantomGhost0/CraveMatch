@@ -27,6 +27,13 @@ export default function TopNav({ currentUser, page, onNavigate }) {
           </button>
           <button
             type="button"
+            className={`nav-link-btn ${page === 'aiFinder' ? 'active' : ''}`}
+            onClick={() => onNavigate('aiFinder')}
+          >
+            AI FINDER
+          </button>
+          <button
+            type="button"
             className={`nav-link-btn ${page === 'home' ? 'active' : ''}`}
             onClick={() => onNavigate('home')}
           >

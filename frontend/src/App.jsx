@@ -12,6 +12,7 @@ import ExploreView from './pages/ExploreView';
 import LobbiesView from './pages/LobbiesView';
 import HistoryView from './pages/HistoryView';
 import InfoPagesView from './pages/InfoPagesView';
+import AiFinderView from './pages/AiFinderView';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -187,6 +188,8 @@ function App() {
             onStartLobby={handleCreateSession}
           />
         )}
+
+        {page === 'aiFinder' && <AiFinderView />}
 
         {page === 'lobbies' && (
           <LobbiesView
