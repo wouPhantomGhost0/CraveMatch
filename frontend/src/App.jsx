@@ -1,4 +1,6 @@
+import LogoMark from './LogoMark';
 import { useState, useEffect, useCallback } from 'react';
+
 import HomeMenu from './HomeMenu';
 import RoomLobby from './RoomLobby';
 import { fetchUserRooms } from './api';
@@ -127,6 +129,7 @@ function App() {
       setRoomError('Cannot reach the server. Make sure node server.js is running.');
     }
   };
+
 
   // Active Room Lobby
   if (currentUser && activeRoom) {
