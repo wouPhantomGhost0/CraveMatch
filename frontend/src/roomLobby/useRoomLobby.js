@@ -30,24 +30,34 @@ export function useRoomLobby({
         setDeadline(data.deadline);
         localStorage.setItem(`cm_deadline_${roomCode}`, data.deadline);
       }
-      if (data.location && !initializedPrefsRef.current) {
-        setLocationPref(data.location);
-        localStorage.setItem(`cm_location_${roomCode}`, data.location);
+
+      if (!initializedPrefsRef.current) {
+        const savedLocalLocation = localStorage.getItem(`cm_location_${roomCode}`);
+        if (!savedLocalLocation && data.location) {
+          setLocationPref(data.location);
+          localStorage.setItem(`cm_location_${roomCode}`, data.location);
+        }
+
+        if (Array.isArray(data.members)) {
+          const me = data.members.find((member) => matchesUser(member, currentUser));
+          if (me) {
+            setBudget(me.budget || '');
+            setCannotEat(me.cannotEat || []);
+            if (!savedLocalLocation && me.location) {
+              setLocationPref(me.location);
+              localStorage.setItem(`cm_location_${roomCode}`, me.location);
+            }
+          }
+        }
+
+        initializedPrefsRef.current = true;
       }
+
       if (Array.isArray(data.topMatches) && data.topMatches.length > 0 && rankedResults.length === 0) {
         setRankedResults(data.topMatches.map(normalizeSpot));
       }
       if (data.aiSummary && !aiSummary) {
         setAiSummary(data.aiSummary);
-      }
-
-      if (!initializedPrefsRef.current && Array.isArray(data.members)) {
-        const me = data.members.find((member) => matchesUser(member, currentUser));
-        if (me) {
-          setBudget(me.budget || '');
-          setCannotEat(me.cannotEat || []);
-          initializedPrefsRef.current = true;
-        }
       }
     } catch (error) {
       setLobbyError(error.message || 'Lost connection to server.');

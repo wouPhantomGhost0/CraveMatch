@@ -212,10 +212,11 @@ app.post('/api/auth/login', async (req, res) => {
 // GET NEARBY RESTAURANTS (for Explore & Rate Spots)
 app.get('/api/restaurants', async (req, res) => {
   try {
-    const radiusKm = req.query.radiusKm ? Number(req.query.radiusKm) : 10;
+    const radiusKm = req.query.radiusKm ? Number(req.query.radiusKm) : 100;
     const query = req.query.q || '';
+    const limit = req.query.limit ? Number(req.query.limit) : 200;
     const restaurants = await getNearbyRestaurants({ radiusKm, query });
-    res.json(restaurants);
+    res.json(restaurants.slice(0, limit));
   } catch (err) {
     console.error('Fetch restaurants error:', err);
     res.status(500).json({ message: 'Server error loading restaurants.' });
@@ -423,7 +424,7 @@ app.post('/api/rooms/:code/match', async (req, res) => {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    const restaurants = await getNearbyRestaurants({ radiusKm: 10 });
+    const restaurants = await getNearbyRestaurants({ radiusKm: 100 });
     const votesObj = Object.fromEntries(room.votes || new Map());
 
     // Merge any fresh client-side votes passed in the request body
@@ -436,7 +437,7 @@ app.post('/api/rooms/:code/match', async (req, res) => {
     }
 
     let { groupBudget, restrictions, top } = rankRestaurants(restaurants, room.members, {
-      radiusKm: 10,
+      radiusKm: 100,
       votes: votesObj,
       limit: 5,
     });

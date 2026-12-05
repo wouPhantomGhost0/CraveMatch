@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import AnalyticsView from './roomLobby/AnalyticsView';
 import { updateRoomSettings, submitSpotVote, computeRoomMatch } from './api';
 import LobbyHeader from './roomLobby/LobbyHeader';
@@ -11,19 +11,17 @@ import RateSpotsView from './roomLobby/RateSpotsView';
 import ResultsView from './roomLobby/ResultsView';
 import MemberPreferencesForm from './roomLobby/MemberPreferencesForm';
 import {
+  filterAndRankSpotsByFourFactors,
   isStrictGmailFormat,
   matchesUser,
   normalizeSpot,
   parseBudgetNumber,
 } from './roomLobby/roomUtils';
 
-
-
-
+const QUICK_WANTS = ['Chicken', 'Ramen', 'Pizza', 'Coffee', 'Milktea', 'Silog', 'Burgers'];
 const QUICK_RESTRICTIONS = ['Pork', 'Shellfish', 'Gluten', 'Peanuts', 'Dairy', 'Eggs', 'Spicy'];
 
 function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
-  // Views inside an active room: 'lobby' | 'rate' | 'results' | 'analytics'
   const [subView, setSubView] = useState('lobby');
   const [analyticsTab, setAnalyticsTab] = useState('prematch');
 
@@ -32,7 +30,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [inviting, setInviting] = useState(false);
   const [editMembersMode, setEditMembersMode] = useState(false);
 
-  // Synced room metadata (stored in MongoDB + cached locally)
   const [deadline, setDeadline] = useState(() => {
     return localStorage.getItem(`cm_deadline_${roomCode}`) || 'Today, 5:00 P.M. GMT+8';
   });
@@ -40,17 +37,26 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     return localStorage.getItem(`cm_location_${roomCode}`) || 'Digos City';
   });
 
-  // Member preferences
+  // Member 4-factor preferences
   const [budget, setBudget] = useState('');
+  const [wantsToTry, setWantsToTry] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`cm_wants_${roomCode}_${currentUser?.name}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [wantInput, setWantInput] = useState('');
   const [cannotEat, setCannotEat] = useState([]);
   const [foodInput, setFoodInput] = useState('');
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
-  // Rate Spots (1/10 to 10/10) + Gemini Match state
+  // Rate Spots + Match state
   const [spotIndex, setSpotIndex] = useState(0);
-  const [votes, setVotes] = useState({}); // { [spotId]: 'yes' | 'no' }
+  const [votes, setVotes] = useState({});
   const [rankedResults, setRankedResults] = useState([]);
   const [aiSummary, setAiSummary] = useState('');
   const [matchingAi, setMatchingAi] = useState(false);
@@ -68,6 +74,18 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     aiSummary,
     setAiSummary,
   });
+
+  // Dynamically filter & order the Rate Spots deck using all 4 deciding factors
+  const activeSpots = useMemo(() => {
+    return filterAndRankSpotsByFourFactors({
+      spots: diningSpots,
+      members: room?.members || [],
+      locationPref,
+      personalBudget: budget,
+      personalWants: wantsToTry,
+      personalAvoids: cannotEat,
+    });
+  }, [diningSpots, room?.members, locationPref, budget, wantsToTry, cannotEat]);
 
   const handleCopyCode = async () => {
     try {
@@ -169,6 +187,26 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     }
   };
 
+  const addWant = (item) => {
+    const cleaned = item.trim();
+    if (!cleaned) return;
+    const exists = wantsToTry.some((x) => x.toLowerCase() === cleaned.toLowerCase());
+    if (!exists) {
+      const updated = [...wantsToTry, cleaned];
+      setWantsToTry(updated);
+      localStorage.setItem(`cm_wants_${roomCode}_${currentUser?.name}`, JSON.stringify(updated));
+      setPrefsSaved(false);
+    }
+    setWantInput('');
+  };
+
+  const removeWant = (itemToRemove) => {
+    const updated = wantsToTry.filter((item) => item !== itemToRemove);
+    setWantsToTry(updated);
+    localStorage.setItem(`cm_wants_${roomCode}_${currentUser?.name}`, JSON.stringify(updated));
+    setPrefsSaved(false);
+  };
+
   const addRestriction = (item) => {
     const cleaned = item.trim();
     if (!cleaned) return;
@@ -188,6 +226,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const savePreferencesToBackend = async () => {
     setSavingPrefs(true);
     setLobbyError('');
+    localStorage.setItem(`cm_wants_${roomCode}_${currentUser?.name}`, JSON.stringify(wantsToTry));
     try {
       const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/preferences`, {
         method: 'PUT',
@@ -196,6 +235,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
           name: currentUser.name,
           email: currentUser.email,
           budget: budget.trim(),
+          wantsToTry,
           cannotEat,
           location: locationPref.trim(),
         }),
@@ -229,24 +269,29 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
 
   const computeFallbackResults = (finalVotes) => {
     const members = room?.members || [];
-    const budgets = members.map((m) => parseBudgetNumber(m.budget));
+    const budgets = members
+      .map((m) => parseBudgetNumber(m.budget))
+      .filter((b) => b !== null);
     const avgBudget =
       budgets.length > 0 ? budgets.reduce((a, b) => a + b, 0) / budgets.length : 350;
     const allRestrictions = members.flatMap((m) => m.cannotEat || []).map((r) => r.toLowerCase());
 
-    const scored = diningSpots.map((spot) => {
-      let score = 62;
-      if (finalVotes[spot.id] === 'yes') score += 26;
+    const scored = activeSpots.map((spot) => {
+      let score = 65;
+      if (finalVotes[spot.id] === 'yes') score += 24;
       else score -= 12;
       if ((spot.avgPrice || 250) <= avgBudget) score += 8;
       else score -= 6;
-      if (locationPref && spot.location.toLowerCase().includes(locationPref.trim().toLowerCase())) {
-        score += 5;
+      if (locationPref && spot.withinLocation) {
+        score += 7;
+      }
+      if (spot.matchedWants?.length > 0) {
+        score += spot.matchedWants.length * 5;
       }
       const conflictCount = (spot.allergens || []).filter((a) =>
         allRestrictions.includes(a.toLowerCase())
       ).length;
-      score -= conflictCount * 4;
+      score -= conflictCount * 10;
       const clamped = Math.max(48, Math.min(98, Math.round(score)));
       return { ...spot, matchScore: clamped };
     });
@@ -259,7 +304,10 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     setMatchingAi(true);
     try {
       const matchData = await computeRoomMatch(roomCode, finalVotes);
-      const normalizedMatches = (matchData.topMatches || []).map(normalizeSpot);
+      const allowedIds = new Set(activeSpots.map((s) => String(s.id)));
+      const normalizedMatches = (matchData.topMatches || [])
+        .map(normalizeSpot)
+        .filter((s) => allowedIds.has(String(s.id)));
 
       if (normalizedMatches.length > 0) {
         setRankedResults(normalizedMatches);
@@ -274,7 +322,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
         setRoom(matchData.room);
       }
 
-      const winner = normalizedMatches[0];
+      const winner = normalizedMatches[0] || computeFallbackResults(finalVotes)[0];
       if (winner && onSaveHistory) {
         onSaveHistory({
           lobbyCode: roomCode,
@@ -304,14 +352,13 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   };
 
   const handleVoteSpot = async (choice) => {
-    const currentSpot = diningSpots[spotIndex];
+    const currentSpot = activeSpots[spotIndex];
     const updatedVotes = { ...votes, [currentSpot.id]: choice };
     setVotes(updatedVotes);
 
-    // Record swipe vote in MongoDB
     submitSpotVote(roomCode, currentSpot.id, choice).catch(() => {});
 
-    if (spotIndex + 1 < diningSpots.length) {
+    if (spotIndex + 1 < activeSpots.length) {
       setSpotIndex(spotIndex + 1);
     } else {
       setSubView('results');
@@ -335,27 +382,26 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     );
   }
 
-  // ==================== SUBVIEW 2: RATE SPOTS (1/10 to 10/10) ====================
+  // ==================== SUBVIEW 2: RATE SPOTS ====================
   if (subView === 'rate') {
-    const spot = diningSpots[spotIndex] || diningSpots[0];
+    const spot = activeSpots[spotIndex] || activeSpots[0];
     return (
       <RateSpotsView
         spot={spot}
         spotIndex={spotIndex}
-        spotCount={diningSpots.length}
+        spotCount={activeSpots.length}
         onBack={() => setSubView('lobby')}
         onVote={handleVoteSpot}
       />
     );
+  }
 
-    }
-
-  // ==================== SUBVIEW 3: RESULTS PAGE (10/10) ====================
+  // ==================== SUBVIEW 3: RESULTS PAGE ====================
   if (subView === 'results') {
     return (
       <ResultsView
         rankedResults={rankedResults}
-        spotCount={diningSpots.length}
+        spotCount={activeSpots.length}
         matchingAi={matchingAi}
         aiSummary={aiSummary}
         onOpenAnalytics={() => {
@@ -365,17 +411,16 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
         onReturnToLobby={() => setSubView('lobby')}
       />
     );
+  }
 
-    }
-
-  // ==================== SUBVIEW 4: GROUP ANALYTICS (PREMATCH & POSTMATCH) ====================
+  // ==================== SUBVIEW 4: GROUP ANALYTICS ====================
   if (subView === 'analytics') {
     return (
       <AnalyticsView
         roomCode={roomCode}
         room={room}
         locationPref={locationPref}
-        diningSpots={diningSpots}
+        diningSpots={activeSpots}
         rankedResults={rankedResults}
         votes={votes}
         aiSummary={aiSummary}
@@ -387,11 +432,9 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     );
   }
 
-  // ==================== SUBVIEW 1: LOBBY ROOM (HOST & MEMBER) ====================
+  // ==================== SUBVIEW 1: LOBBY ROOM ====================
   return (
     <main className="page-container">
-
-      {/* Top Bar: Back + Lobby Title + Copy/Leave */}
       <LobbyHeader
         roomCode={roomCode}
         copied={copied}
@@ -403,7 +446,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
 
       {lobbyError && <div className="error-banner">{lobbyError}</div>}
 
-      {/* Top Host / Member Controls Row */}
       <LobbyControls
         isHost={isHost}
         hostName={room?.host}
@@ -415,7 +457,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
         onDeadlineChange={handleDeadlineChange}
       />
 
-      {/* Main Two-Column Lobby Workspace */}
       <div
         style={{
           display: 'grid',
@@ -423,7 +464,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
           gap: '1.5rem',
         }}
       >
-        {/* LEFT: MEMBERS LIST & EDIT MEMBERS (HOST) */}
         <MemberListPanel
           members={room?.members || []}
           currentUser={currentUser}
@@ -435,15 +475,23 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
             setAnalyticsTab('prematch');
             setSubView('analytics');
           }}
+          localWantsByUser={
+            currentUser?.name ? { [currentUser.name.toLowerCase()]: wantsToTry } : {}
+          }
         />
 
-        {/* RIGHT: YOUR PREFERRED BUDGET, ALLERGIES, LOCATION & SAVE & START MATCHING */}
         <MemberPreferencesForm
           budget={budget}
           onBudgetChange={(value) => {
             setBudget(value);
             setPrefsSaved(false);
           }}
+          wantInput={wantInput}
+          onWantInputChange={setWantInput}
+          onAddWant={addWant}
+          quickWants={QUICK_WANTS}
+          wantsToTry={wantsToTry}
+          onRemoveWant={removeWant}
           foodInput={foodInput}
           onFoodInputChange={setFoodInput}
           onAddRestriction={addRestriction}
@@ -456,8 +504,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
           savingPrefs={savingPrefs}
           onSavePreferences={savePreferencesToBackend}
           prefsSaved={prefsSaved}
-        >
-        </MemberPreferencesForm>
+        />
       </div>
     </main>
   );
