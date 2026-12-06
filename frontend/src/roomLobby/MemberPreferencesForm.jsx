@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Ban, Heart, MapPin, Play, Plus, Search, Sparkles, Wallet, X } from 'lucide-react';
 
 const QUICK_LOCATIONS = ['Digos City', 'Davao City', 'Santa Cruz', 'Bansalan'];
 
@@ -20,10 +19,8 @@ export default function MemberPreferencesForm({
   onRemoveRestriction,
   locationPref,
   onLocationChange,
+  formId,
   onSubmit,
-  savingPrefs,
-  onSavePreferences,
-  prefsSaved,
 }) {
   const [locationInput, setLocationInput] = useState('');
 
@@ -54,51 +51,35 @@ export default function MemberPreferencesForm({
   };
 
   return (
-    <form onSubmit={onSubmit} className="cm-card" style={{ padding: '1.5rem' }}>
+    <form id={formId} onSubmit={onSubmit} className="cm-card" style={{ padding: '1.5rem' }}>
       {/* 1. Location */}
       <div style={{ marginBottom: '1.25rem' }}>
-        <label className="field-label">
-          <MapPin size={15} style={{ verticalAlign: 'middle', color: '#f97316' }} /> 1. LOCATION
-        </label>
+        <label className="field-label">LOCATION</label>
 
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.6rem' }}>
-          <div style={{ position: 'relative', flex: 1 }}>
-            <input
-              type="text"
-              className="cm-input"
-              style={{ paddingRight: '2.4rem' }}
-              placeholder="eg. Digos City, Davao City..."
-              value={locationInput}
-              onChange={(e) => setLocationInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddLocation(locationInput);
-                }
-              }}
-            />
-            <Search
-              size={16}
-              style={{
-                position: 'absolute',
-                right: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                color: '#64748b',
-                pointerEvents: 'none',
-              }}
-            />
-          </div>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.55rem' }}>
+          <input
+            type="text"
+            className="cm-input"
+            placeholder="eg. Digos City, Davao City..."
+            value={locationInput}
+            onChange={(e) => setLocationInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddLocation(locationInput);
+              }
+            }}
+          />
           <button
             type="button"
             className="cm-btn-dark"
             onClick={() => handleAddLocation(locationInput)}
           >
-            <Plus size={16} /> ADD
+            ADD
           </button>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.65rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.55rem' }}>
           {QUICK_LOCATIONS.map((city) => {
             const active = selectedLocations.some(
               (loc) => loc.toLowerCase() === city.toLowerCase()
@@ -120,7 +101,7 @@ export default function MemberPreferencesForm({
                   cursor: 'pointer',
                 }}
               >
-                {active ? `✓ ${city}` : `+ ${city}`}
+                {city}
               </button>
             );
           })}
@@ -134,7 +115,7 @@ export default function MemberPreferencesForm({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.3rem',
+                  gap: '0.35rem',
                   background: '#ffedd5',
                   color: '#c2410c',
                   padding: '0.2rem 0.6rem',
@@ -151,11 +132,13 @@ export default function MemberPreferencesForm({
                     border: 'none',
                     background: 'transparent',
                     color: '#c2410c',
+                    fontWeight: 800,
                     cursor: 'pointer',
-                    display: 'flex',
+                    padding: 0,
+                    lineHeight: 1,
                   }}
                 >
-                  <X size={13} />
+                  ×
                 </button>
               </span>
             ))}
@@ -165,10 +148,7 @@ export default function MemberPreferencesForm({
 
       {/* 2. Preferred Budget */}
       <div style={{ marginBottom: '1.25rem' }}>
-        <label className="field-label">
-          <Wallet size={15} style={{ verticalAlign: 'middle', color: '#f97316' }} /> 2. YOUR
-          PREFERRED BUDGET
-        </label>
+        <label className="field-label">PREFERRED BUDGET</label>
         <div style={{ position: 'relative' }}>
           <input
             type="text"
@@ -185,7 +165,7 @@ export default function MemberPreferencesForm({
               top: '50%',
               transform: 'translateY(-50%)',
               fontWeight: 800,
-              fontSize: '0.85rem',
+              fontSize: '0.82rem',
               color: '#64748b',
             }}
           >
@@ -194,13 +174,10 @@ export default function MemberPreferencesForm({
         </div>
       </div>
 
-      {/* 3. Foods & Drinks You Want to Try */}
+      {/* 3. Preferred Food & Diet */}
       <div style={{ marginBottom: '1.25rem' }}>
-        <label className="field-label">
-          <Heart size={15} style={{ verticalAlign: 'middle', color: '#059669' }} /> 3. FOODS &amp;
-          DRINKS YOU WANT TO TRY
-        </label>
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.6rem' }}>
+        <label className="field-label">PREFERRED FOOD &amp; DIET</label>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.55rem' }}>
           <input
             type="text"
             className="cm-input"
@@ -219,11 +196,11 @@ export default function MemberPreferencesForm({
             className="cm-btn-dark"
             onClick={() => onAddWant(wantInput)}
           >
-            <Plus size={16} /> ADD
+            ADD
           </button>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.65rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.55rem' }}>
           {quickWants.map((item) => {
             const active = wantsToTry.some((x) => x.toLowerCase() === item.toLowerCase());
             return (
@@ -243,7 +220,7 @@ export default function MemberPreferencesForm({
                   cursor: 'pointer',
                 }}
               >
-                {active ? `✓ ${item}` : `+ ${item}`}
+                {item}
               </button>
             );
           })}
@@ -257,7 +234,7 @@ export default function MemberPreferencesForm({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.3rem',
+                  gap: '0.35rem',
                   background: '#d1fae5',
                   color: '#065f46',
                   padding: '0.2rem 0.6rem',
@@ -274,11 +251,13 @@ export default function MemberPreferencesForm({
                     border: 'none',
                     background: 'transparent',
                     color: '#065f46',
+                    fontWeight: 800,
                     cursor: 'pointer',
-                    display: 'flex',
+                    padding: 0,
+                    lineHeight: 1,
                   }}
                 >
-                  <X size={13} />
+                  ×
                 </button>
               </span>
             ))}
@@ -286,13 +265,10 @@ export default function MemberPreferencesForm({
         )}
       </div>
 
-      {/* 4. Allergies & Limitations */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <label className="field-label">
-          <Ban size={15} style={{ verticalAlign: 'middle', color: '#dc2626' }} /> 4. ALLERGIES &amp;
-          LIMITATIONS (AVOID)
-        </label>
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.6rem' }}>
+      {/* 4. Avoided Foods & Diet */}
+      <div>
+        <label className="field-label">AVOIDED FOODS &amp; DIET</label>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.55rem' }}>
           <input
             type="text"
             className="cm-input"
@@ -311,11 +287,11 @@ export default function MemberPreferencesForm({
             className="cm-btn-dark"
             onClick={() => onAddRestriction(foodInput)}
           >
-            <Plus size={16} /> ADD
+            ADD
           </button>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.65rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.55rem' }}>
           {quickRestrictions.map((item) => {
             const active = cannotEat.some((x) => x.toLowerCase() === item.toLowerCase());
             return (
@@ -335,7 +311,7 @@ export default function MemberPreferencesForm({
                   cursor: 'pointer',
                 }}
               >
-                {active ? `✓ ${item}` : `+ ${item}`}
+                {item}
               </button>
             );
           })}
@@ -349,7 +325,7 @@ export default function MemberPreferencesForm({
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.3rem',
+                  gap: '0.35rem',
                   background: '#fee2e2',
                   color: '#b91c1c',
                   padding: '0.2rem 0.6rem',
@@ -366,43 +342,18 @@ export default function MemberPreferencesForm({
                     border: 'none',
                     background: 'transparent',
                     color: '#b91c1c',
+                    fontWeight: 800,
                     cursor: 'pointer',
-                    display: 'flex',
+                    padding: 0,
+                    lineHeight: 1,
                   }}
                 >
-                  <X size={13} />
+                  ×
                 </button>
               </span>
             ))}
           </div>
         )}
-      </div>
-
-      {/* Action Buttons */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-        <button
-          type="submit"
-          disabled={savingPrefs}
-          className="cm-btn-orange"
-          style={{ width: '100%' }}
-        >
-          <Play size={17} />
-          {savingPrefs ? 'SAVING...' : 'SAVE & START MATCHING'}
-        </button>
-
-        <button
-          type="button"
-          onClick={onSavePreferences}
-          className="cm-btn-outline"
-          style={{
-            width: '100%',
-            borderColor: prefsSaved ? '#059669' : undefined,
-            color: prefsSaved ? '#059669' : undefined,
-          }}
-        >
-          <Sparkles size={16} />
-          {prefsSaved ? 'PREFERENCES SAVED!' : 'SAVE PREFERENCES ONLY'}
-        </button>
       </div>
     </form>
   );

@@ -7,16 +7,43 @@ const nodemailer = require('nodemailer');
 const { User, Room } = require('./models');
 const { getNearbyRestaurants } = require('./mapsService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
-const { explainTopPicks } = require('./aiService');
+const { explainTopPicks, interpretDiningRequest } = require('./aiService');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Default quick-demo credentials (bypasses Gmail OTP verification)
+const DEMO_USER = {
+  name: 'User',
+  email: 'user@gmail.com',
+  password: '1234',
+};
+
+async function ensureDefaultDemoAccount() {
+  try {
+    const existing = await User.findOne({ email: DEMO_USER.email });
+    if (!existing) {
+      const hashedPassword = await bcrypt.hash(DEMO_USER.password, 10);
+      await User.create({
+        name: DEMO_USER.name,
+        email: DEMO_USER.email,
+        password: hashedPassword,
+      });
+      console.log('Seeded default demo account (User / 1234)');
+    }
+  } catch (err) {
+    console.error('Demo account seed error:', err);
+  }
+}
+
 // Connect to MongoDB (Make sure MONGO_URI is in your backend/.env file)
 mongoose
   .connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/cravematch')
-  .then(() => console.log('Connected to MongoDB'))
+  .then(async () => {
+    console.log('Connected to MongoDB');
+    await ensureDefaultDemoAccount();
+  })
   .catch((err) => console.error('MongoDB connection error:', err));
 
 // Strict Google Gmail format rules (6-30 chars, no leading/trailing/consecutive dots)
@@ -179,17 +206,33 @@ app.post('/api/auth/signup', async (req, res) => {
   }
 });
 
-// LOG IN ROUTE
+// LOG IN ROUTE (SUPPORTS BOTH DEFAULT DEMO "User" / "1234" AND REGISTERED @GMAIL.COM ACCOUNTS)
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+    const identifier = String(req.body.email || '').trim().toLowerCase();
     const { password } = req.body;
 
-    if (!isStrictGmailFormat(cleanEmail)) {
-      return res.status(400).json({ message: 'Please sign in with a valid @gmail.com address.' });
+    // Instant demo login: Username "User" (or "user@gmail.com") with password "1234"
+    if (
+      (identifier === DEMO_USER.name.toLowerCase() || identifier === DEMO_USER.email) &&
+      String(password || '') === DEMO_USER.password
+    ) {
+      await ensureDefaultDemoAccount();
+      const demoRecord = await User.findOne({ email: DEMO_USER.email });
+      return res.json({
+        id: demoRecord?._id || 'demo-user-id',
+        name: DEMO_USER.name,
+        email: DEMO_USER.email,
+      });
     }
 
-    const user = await User.findOne({ email: cleanEmail });
+    if (!isStrictGmailFormat(identifier)) {
+      return res.status(400).json({
+        message: 'Please sign in with a valid @gmail.com address (or User / 1234).',
+      });
+    }
+
+    const user = await User.findOne({ email: identifier });
     if (!user) {
       return res.status(400).json({ message: 'Invalid email or password.' });
     }
@@ -220,6 +263,137 @@ app.get('/api/restaurants', async (req, res) => {
   } catch (err) {
     console.error('Fetch restaurants error:', err);
     res.status(500).json({ message: 'Server error loading restaurants.' });
+  }
+});
+
+// AI FINDER CHATBOT SEARCH
+app.post('/api/ai-finder/search', async (req, res) => {
+  const message = String((req.body && req.body.message) || '').trim();
+
+  if (!message) {
+    return res.status(400).json({ message: 'Please describe what you are looking for.' });
+  }
+
+  if (message.length > 1000) {
+    return res.status(400).json({ message: 'Please keep your request under 1000 characters.' });
+  }
+
+  try {
+    const rawPreviousPreferences = req.body && req.body.previousPreferences;
+    const previousPreferences =
+      rawPreviousPreferences &&
+      typeof rawPreviousPreferences === 'object' &&
+      !Array.isArray(rawPreviousPreferences)
+        ? rawPreviousPreferences
+        : {};
+
+    const preferences = await interpretDiningRequest(message, previousPreferences);
+
+    // Pass live location/craving query to mapsService so smaller towns (e.g., Sta. Cruz) are fetched
+    const liveQuery =
+      [preferences.location, ...(preferences.wants || [])]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || message;
+
+    const restaurants = await getNearbyRestaurants({ radiusKm: 100, query: liveQuery });
+
+    const normalizeLoc = (str) =>
+      String(str || '')
+        .toLowerCase()
+        .replace(/\bsta\.?\b/g, 'santa')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const targetLoc = normalizeLoc(preferences.location);
+
+    // Filter 1: Location + Budget + Allergen/Avoids
+    const baseMatches = restaurants.filter((restaurant) => {
+      const locationText = normalizeLoc(`${restaurant.name || ''} ${restaurant.location || ''}`);
+
+      if (targetLoc && !locationText.includes(targetLoc)) {
+        return false;
+      }
+
+      if (
+        preferences.maxBudget !== null &&
+        preferences.maxBudget !== undefined &&
+        Number(restaurant.avgPrice) > Number(preferences.maxBudget)
+      ) {
+        return false;
+      }
+
+      const ingredients = (restaurant.contains || []).map((item) =>
+        String(item).toLowerCase()
+      );
+
+      if (
+        (preferences.avoids || []).some((avoid) =>
+          ingredients.includes(String(avoid).toLowerCase())
+        )
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    // Filter 2: Keyword / craving match (ignore generic filler words)
+    const genericWords = new Set([
+      'restaurant',
+      'restaurants',
+      'food',
+      'eat',
+      'place',
+      'places',
+      'premier',
+      'best',
+      'good',
+    ]);
+    const meaningfulWants = (preferences.wants || []).filter(
+      (w) => !genericWords.has(String(w).toLowerCase().trim())
+    );
+
+    let matches = baseMatches;
+    if (meaningfulWants.length > 0) {
+      const wantMatches = baseMatches.filter((restaurant) => {
+        const searchableText = [
+          restaurant.name,
+          restaurant.cuisine,
+          restaurant.about,
+          ...(restaurant.menuTags || []),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+
+        return meaningfulWants.some((want) =>
+          searchableText.includes(String(want).toLowerCase())
+        );
+      });
+
+      if (wantMatches.length > 0) {
+        matches = wantMatches;
+      }
+    }
+
+    const results = matches
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 10);
+
+    return res.json({
+      preferences,
+      restaurants: results,
+      reply: results.length
+        ? `I found ${results.length} restaurant option(s) matching your request.`
+        : 'I could not find a match for all those preferences. You could adjust the location or budget; your avoid list remains in effect.',
+    });
+  } catch (error) {
+    console.error('AI Finder search error:', error);
+    return res.status(502).json({
+      message: 'AI Finder could not process your request. Check the backend log for details.',
+    });
   }
 });
 
@@ -273,7 +447,7 @@ app.get('/api/rooms/:code', async (req, res) => {
   }
 });
 
-// JOIN A ROOM OR INVITE A MEMBER (STRICTLY REGISTERED @GMAIL.COM ACCOUNTS ONLY)
+// JOIN A ROOM OR INVITE A MEMBER (ALLOWS DEMO USER + STRICTLY REGISTERED @GMAIL.COM ACCOUNTS)
 app.post('/api/rooms/:code/join', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
@@ -283,16 +457,22 @@ app.post('/api/rooms/:code/join', async (req, res) => {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    const cleanedEmail = String(req.body.email || '').trim().toLowerCase();
+    const rawIdentifier = String(req.body.email || '').trim().toLowerCase();
+    const cleanedEmail =
+      rawIdentifier === DEMO_USER.name.toLowerCase() ? DEMO_USER.email : rawIdentifier;
 
-    // 1. Block plain usernames or non-Gmail addresses
-    if (!isStrictGmailFormat(cleanedEmail)) {
+    // 1. Allow the default demo account or valid @gmail.com addresses
+    if (cleanedEmail !== DEMO_USER.email && !isStrictGmailFormat(cleanedEmail)) {
       return res.status(400).json({
         message: 'Only registered @gmail.com accounts can be added to the lobby.',
       });
     }
 
-    // 2. Verify this Gmail address actually has a registered User account in MongoDB
+    if (cleanedEmail === DEMO_USER.email) {
+      await ensureDefaultDemoAccount();
+    }
+
+    // 2. Verify this account exists in MongoDB
     const registeredUser = await User.findOne({ email: cleanedEmail });
     if (!registeredUser) {
       return res.status(404).json({
@@ -439,7 +619,7 @@ app.post('/api/rooms/:code/match', async (req, res) => {
     let { groupBudget, restrictions, top } = rankRestaurants(restaurants, room.members, {
       radiusKm: 100,
       votes: votesObj,
-      limit: 5,
+      limit: 10,
     });
 
     // If strict constraints filtered everything out, relax budget/allergen filter so the group still gets ranked options
@@ -453,7 +633,7 @@ app.post('/api/rooms/:code/match', async (req, res) => {
           return { ...r, score: Math.round(ratingPts + likePts + locBonus) };
         })
         .sort((a, b) => b.score - a.score)
-        .slice(0, 5);
+        .slice(0, 10);
       top = fallbackRanked;
       groupBudget = getGroupBudget(room.members);
       restrictions = getGroupRestrictions(room.members);

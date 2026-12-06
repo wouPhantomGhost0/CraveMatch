@@ -48,6 +48,10 @@ const memberSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    wantsToTry: {
+      type: [String],
+      default: [],
+    },
     cannotEat: {
       type: [String],
       default: [],
@@ -78,11 +82,19 @@ const roomSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    default: 'lobby',
+    default: 'active', // 'active' (before deadline) | 'official' (locked at deadline)
   },
   deadline: {
     type: String,
     default: 'Today, 5:00 P.M. GMT+8',
+  },
+  deadlineAt: {
+    type: Date,
+    default: () => new Date(Date.now() + 60 * 60 * 1000), // Defaults to 1 hour from creation
+  },
+  endedAt: {
+    type: Date,
+    default: null,
   },
   location: {
     type: String,
@@ -91,6 +103,11 @@ const roomSchema = new mongoose.Schema({
   votes: {
     type: Map,
     of: Number,
+    default: {},
+  },
+  voterChoices: {
+    type: Map,
+    of: mongoose.Schema.Types.Mixed,
     default: {},
   },
   topMatches: {

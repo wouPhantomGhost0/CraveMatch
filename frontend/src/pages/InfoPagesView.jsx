@@ -1,11 +1,9 @@
-import { ArrowLeft, Users, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react';
-
 export default function InfoPagesView({ page, currentUser, onBack }) {
   return (
     <main className="page-container">
       <div className="cm-card" style={{ maxWidth: '820px', margin: '0 auto', padding: '2rem' }}>
         <button type="button" className="back-btn" onClick={onBack}>
-          <ArrowLeft size={15} /> BACK
+          BACK
         </button>
 
         {page === 'about' && (
@@ -33,32 +31,52 @@ export default function InfoPagesView({ page, currentUser, onBack }) {
               SERVICES
             </h1>
             <div style={{ display: 'grid', gap: '1rem' }}>
-              <div style={{ padding: '1rem', borderRadius: '12px', background: '#fff7ed' }}>
-                <strong>
-                  <Users size={16} style={{ verticalAlign: 'middle', color: '#f97316' }} /> Private
-                  Group Dining Lobbies
-                </strong>
-                <p style={{ fontSize: '0.9rem', color: '#475569', marginTop: '0.25rem' }}>
+              <div
+                style={{
+                  padding: '1.15rem 1.25rem',
+                  borderRadius: '12px',
+                  background: '#fffaf5',
+                  border: '1px solid #fed7aa',
+                }}
+              >
+                <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
+                  Private Group Dining Lobbies
+                </div>
+                <p style={{ fontSize: '0.88rem', color: '#475569', marginTop: '0.3rem', marginBottom: 0 }}>
                   Create 6-character invite rooms and collect each member&apos;s location, budget,
                   desired foods/drinks, and limitations in real time.
                 </p>
               </div>
-              <div style={{ padding: '1rem', borderRadius: '12px', background: '#fff7ed' }}>
-                <strong>
-                  <Sparkles size={16} style={{ verticalAlign: 'middle', color: '#f97316' }} />{' '}
+
+              <div
+                style={{
+                  padding: '1.15rem 1.25rem',
+                  borderRadius: '12px',
+                  background: '#fffaf5',
+                  border: '1px solid #fed7aa',
+                }}
+              >
+                <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
                   4-Factor Smart Match Engine
-                </strong>
-                <p style={{ fontSize: '0.9rem', color: '#475569', marginTop: '0.25rem' }}>
+                </div>
+                <p style={{ fontSize: '0.88rem', color: '#475569', marginTop: '0.3rem', marginBottom: 0 }}>
                   Automatically filters out avoided foods/drinks and over-budget spots while
                   prioritizing dishes and beverages the group wants to try.
                 </p>
               </div>
-              <div style={{ padding: '1rem', borderRadius: '12px', background: '#fff7ed' }}>
-                <strong>
-                  <CheckCircle2 size={16} style={{ verticalAlign: 'middle', color: '#f97316' }} />{' '}
+
+              <div
+                style={{
+                  padding: '1.15rem 1.25rem',
+                  borderRadius: '12px',
+                  background: '#fffaf5',
+                  border: '1px solid #fed7aa',
+                }}
+              >
+                <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
                   Prematch &amp; Postmatch Group Analytics
-                </strong>
-                <p style={{ fontSize: '0.9rem', color: '#475569', marginTop: '0.25rem' }}>
+                </div>
+                <p style={{ fontSize: '0.88rem', color: '#475569', marginTop: '0.3rem', marginBottom: 0 }}>
                   Visualize group compatibility, food/drink overlap, and budget ranges before and
                   after voting.
                 </p>
@@ -96,7 +114,6 @@ export default function InfoPagesView({ page, currentUser, onBack }) {
                     color: '#334155',
                   }}
                 >
-                  <ShieldCheck size={16} style={{ verticalAlign: 'middle', color: '#f97316' }} />{' '}
                   Logged in as <strong>{currentUser.name}</strong> ({currentUser.email})
                 </div>
               )}

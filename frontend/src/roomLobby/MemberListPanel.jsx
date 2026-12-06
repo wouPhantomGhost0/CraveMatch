@@ -1,4 +1,3 @@
-import { BarChart3, Crown, Edit3, Trash2, Users } from 'lucide-react';
 import { matchesUser } from './roomUtils';
 
 export default function MemberListPanel({
@@ -8,7 +7,11 @@ export default function MemberListPanel({
   editMembersMode,
   onToggleEditMembers,
   onRemoveMember,
-  onOpenAnalytics,
+  onAddMember,
+  inviteInput,
+  onInviteInputChange,
+  inviting,
+  isOfficial,
   localWantsByUser = {},
 }) {
   return (
@@ -18,42 +21,60 @@ export default function MemberListPanel({
         padding: '1.5rem',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
+        gap: '1.15rem',
+        flex: 1,
       }}
     >
+      {/* Top: Add Members (Host) */}
+      {isHost && (
+        <form onSubmit={onAddMember}>
+          <label className="field-label">ADD MEMBERS</label>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input
+              type="email"
+              className="cm-input"
+              placeholder="Enter registered @gmail.com"
+              value={inviteInput}
+              onChange={(e) => onInviteInputChange(e.target.value)}
+              disabled={isOfficial}
+            />
+            <button type="submit" className="cm-btn-dark" disabled={inviting || isOfficial}>
+              {inviting ? '...' : 'ADD'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Bottom: Members List */}
       <div>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: '1rem',
+            marginBottom: '0.75rem',
           }}
         >
-          <h3 style={{ fontSize: '1rem', fontWeight: 800, letterSpacing: '0.05em' }}>
-            <Users size={18} style={{ verticalAlign: 'middle', color: '#f97316' }} /> MEMBERS (
-            {members.length || 0})
-          </h3>
+          <label className="field-label" style={{ marginBottom: 0 }}>
+            MEMBERS ({members.length || 0})
+          </label>
 
-          {isHost && (
+          {isHost && members.length > 1 && (
             <button
               type="button"
               onClick={onToggleEditMembers}
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                padding: '0.35rem 0.75rem',
+                padding: '0.28rem 0.65rem',
                 borderRadius: '8px',
                 border: '1.5px solid #fed7aa',
                 background: editMembersMode ? '#f97316' : '#fffaf5',
                 color: editMembersMode ? '#ffffff' : '#f97316',
-                fontSize: '0.76rem',
+                fontSize: '0.72rem',
                 fontWeight: 800,
                 cursor: 'pointer',
               }}
             >
-              <Edit3 size={13} /> {editMembersMode ? 'DONE' : 'EDIT MEMBERS'}
+              {editMembersMode ? 'DONE' : 'EDIT'}
             </button>
           )}
         </div>
@@ -84,7 +105,7 @@ export default function MemberListPanel({
                     gap: '0.5rem',
                   }}
                 >
-                  <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a' }}>
                     @{member.name}{' '}
                     {member.isHost && (
                       <span style={{ color: '#f97316', fontWeight: 700 }}>(host)</span>
@@ -98,9 +119,6 @@ export default function MemberListPanel({
                     {member.isHost && (
                       <span
                         style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.2rem',
                           fontSize: '0.72rem',
                           fontWeight: 800,
                           padding: '0.2rem 0.55rem',
@@ -109,7 +127,7 @@ export default function MemberListPanel({
                           color: '#b45309',
                         }}
                       >
-                        <Crown size={12} /> Host
+                        Host
                       </span>
                     )}
 
@@ -122,12 +140,13 @@ export default function MemberListPanel({
                           background: '#fee2e2',
                           color: '#dc2626',
                           borderRadius: '7px',
-                          padding: '0.25rem 0.45rem',
+                          padding: '0.25rem 0.55rem',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
                           cursor: 'pointer',
                         }}
-                        title="Remove member"
                       >
-                        <Trash2 size={14} />
+                        Remove
                       </button>
                     )}
                   </div>
@@ -176,15 +195,6 @@ export default function MemberListPanel({
           })}
         </div>
       </div>
-
-      <button
-        type="button"
-        className="cm-btn-outline"
-        style={{ width: '100%', marginTop: '1.25rem' }}
-        onClick={onOpenAnalytics}
-      >
-        <BarChart3 size={17} /> GROUP ANALYTICS
-      </button>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AnalyticsView from './roomLobby/AnalyticsView';
 import { updateRoomSettings, submitSpotVote, computeRoomMatch } from './api';
 import LobbyHeader from './roomLobby/LobbyHeader';
@@ -21,7 +21,7 @@ import {
 const QUICK_WANTS = ['Chicken', 'Ramen', 'Pizza', 'Coffee', 'Milktea', 'Silog', 'Burgers'];
 const QUICK_RESTRICTIONS = ['Pork', 'Shellfish', 'Gluten', 'Peanuts', 'Dairy', 'Eggs', 'Spicy'];
 
-function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
+function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNotification }) {
   const [subView, setSubView] = useState('lobby');
   const [analyticsTab, setAnalyticsTab] = useState('prematch');
 
@@ -53,6 +53,8 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const announcedOfficialRef = useRef(false);
 
   // Rate Spots + Match state
   const [spotIndex, setSpotIndex] = useState(0);
@@ -74,6 +76,81 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     aiSummary,
     setAiSummary,
   });
+
+  useEffect(() => {
+    const interval = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const isOfficial = Boolean(
+    room?.status === 'official' ||
+      (room?.deadlineAt && nowTick >= new Date(room.deadlineAt).getTime())
+  );
+
+  // Sync live topMatches from server polling so everyone sees current standings
+  useEffect(() => {
+    if (Array.isArray(room?.topMatches) && room.topMatches.length > 0) {
+      setRankedResults(room.topMatches.map(normalizeSpot));
+    }
+    if (room?.aiSummary) {
+      setAiSummary(room.aiSummary);
+    }
+  }, [room?.topMatches, room?.aiSummary]);
+
+  // Automatically finalize & notify in-website the moment deadline expires
+  useEffect(() => {
+    if (!room || !isOfficial || announcedOfficialRef.current) return;
+    announcedOfficialRef.current = true;
+
+    (async () => {
+      try {
+        const matchData = await computeRoomMatch(roomCode, votes);
+        const finalMatches = (matchData.topMatches || []).map(normalizeSpot);
+        if (finalMatches.length > 0) {
+          setRankedResults(finalMatches);
+        }
+        if (matchData.aiSummary) setAiSummary(matchData.aiSummary);
+        if (matchData.room) setRoom(matchData.room);
+
+        const winner = finalMatches[0] || rankedResults[0];
+        if (winner && onSaveHistory) {
+          onSaveHistory({
+            lobbyCode: roomCode,
+            restaurantName: winner.shortName || winner.name,
+            location: winner.location || locationPref,
+            matchScore: winner.matchScore || 90,
+            schedule: deadline,
+            createdAt: matchData.room?.createdAt || room.createdAt,
+            endedAt: matchData.room?.endedAt || room.deadlineAt || new Date().toISOString(),
+            image: winner.image,
+            reminderSet: false,
+          });
+        }
+
+        if (onPushNotification) {
+          onPushNotification({
+            title: `Lobby ${roomCode} Deadline Ended!`,
+            message: winner
+              ? `Official Winner: ${winner.shortName || winner.name} (${winner.matchScore}% Match). Saved to Restaurant History!`
+              : `Lobby ${roomCode} match session has officially ended.`,
+          });
+        }
+      } catch {
+        // Ignore transient network errors; polling will retry
+      }
+    })();
+  }, [
+    isOfficial,
+    room,
+    roomCode,
+    votes,
+    rankedResults,
+    onSaveHistory,
+    onPushNotification,
+    locationPref,
+    deadline,
+    setRoom,
+  ]);
 
   // Dynamically filter & order the Rate Spots deck using all 4 deciding factors
   const activeSpots = useMemo(() => {
@@ -97,10 +174,15 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     }
   };
 
-  const handleDeadlineChange = (val) => {
-    setDeadline(val);
-    localStorage.setItem(`cm_deadline_${roomCode}`, val);
-    updateRoomSettings(roomCode, { deadline: val }).catch(() => {});
+  const handleDeadlineChange = ({ deadline: nextLabel, deadlineAt: nextIso }) => {
+    announcedOfficialRef.current = false;
+    setDeadline(nextLabel);
+    localStorage.setItem(`cm_deadline_${roomCode}`, nextLabel);
+    updateRoomSettings(roomCode, { deadline: nextLabel, deadlineAt: nextIso })
+      .then((updatedRoom) => {
+        if (updatedRoom) setRoom(updatedRoom);
+      })
+      .catch(() => {});
   };
 
   const handleLocationChange = (val) => {
@@ -259,6 +341,10 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
 
   const handleSaveAndStartMatching = async (e) => {
     e.preventDefault();
+    if (isOfficial) {
+      setSubView('results');
+      return;
+    }
     const ok = await savePreferencesToBackend();
     if (ok) {
       setSpotIndex(0);
@@ -304,10 +390,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     setMatchingAi(true);
     try {
       const matchData = await computeRoomMatch(roomCode, finalVotes);
-      const allowedIds = new Set(activeSpots.map((s) => String(s.id)));
-      const normalizedMatches = (matchData.topMatches || [])
-        .map(normalizeSpot)
-        .filter((s) => allowedIds.has(String(s.id)));
+      const normalizedMatches = (matchData.topMatches || []).map(normalizeSpot);
 
       if (normalizedMatches.length > 0) {
         setRankedResults(normalizedMatches);
@@ -321,42 +404,40 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
       if (matchData.room) {
         setRoom(matchData.room);
       }
-
-      const winner = normalizedMatches[0] || computeFallbackResults(finalVotes)[0];
-      if (winner && onSaveHistory) {
-        onSaveHistory({
-          lobbyCode: roomCode,
-          restaurantName: winner.shortName,
-          matchScore: winner.matchScore,
-          schedule: deadline,
-          image: winner.image,
-          reminderSet: false,
-        });
-      }
     } catch {
       const fallback = computeFallbackResults(finalVotes);
       setRankedResults(fallback);
-      if (fallback[0] && onSaveHistory) {
-        onSaveHistory({
-          lobbyCode: roomCode,
-          restaurantName: fallback[0].shortName,
-          matchScore: fallback[0].matchScore,
-          schedule: deadline,
-          image: fallback[0].image,
-          reminderSet: false,
-        });
-      }
     } finally {
       setMatchingAi(false);
     }
   };
 
+  const handleOpenLiveStandings = async () => {
+    setSubView('results');
+    await runBackendAndGeminiMatch(votes);
+  };
+
   const handleVoteSpot = async (choice) => {
+    if (isOfficial) {
+      setSubView('results');
+      return;
+    }
+
     const currentSpot = activeSpots[spotIndex];
     const updatedVotes = { ...votes, [currentSpot.id]: choice };
     setVotes(updatedVotes);
 
-    submitSpotVote(roomCode, currentSpot.id, choice).catch(() => {});
+    fetch(`http://localhost:5000/api/rooms/${roomCode}/vote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        restaurantId: currentSpot.id,
+        choice,
+        voter: currentUser?.email || currentUser?.name,
+      }),
+    }).catch(() => {
+      submitSpotVote(roomCode, currentSpot.id, choice).catch(() => {});
+    });
 
     if (spotIndex + 1 < activeSpots.length) {
       setSpotIndex(spotIndex + 1);
@@ -396,7 +477,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     );
   }
 
-  // ==================== SUBVIEW 3: RESULTS PAGE ====================
+  // ==================== SUBVIEW 3: RESULTS PAGE (LIVE OR OFFICIAL) ====================
   if (subView === 'results') {
     return (
       <ResultsView
@@ -404,6 +485,8 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
         spotCount={activeSpots.length}
         matchingAi={matchingAi}
         aiSummary={aiSummary}
+        isOfficial={isOfficial}
+        deadline={deadline}
         onOpenAnalytics={() => {
           setAnalyticsTab('postmatch');
           setSubView('analytics');
@@ -432,7 +515,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
     );
   }
 
-  // ==================== SUBVIEW 1: LOBBY ROOM ====================
+ // ==================== SUBVIEW 1: LOBBY ROOM ====================
   return (
     <main className="page-container">
       <LobbyHeader
@@ -446,41 +529,48 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
 
       {lobbyError && <div className="error-banner">{lobbyError}</div>}
 
-      <LobbyControls
-        isHost={isHost}
-        hostName={room?.host}
-        onAddMember={handleAddMember}
-        inviteInput={inviteInput}
-        onInviteInputChange={setInviteInput}
-        inviting={inviting}
-        deadline={deadline}
-        onDeadlineChange={handleDeadlineChange}
-      />
-
+      {/* Two-Column Wireframe Grid */}
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))',
           gap: '1.5rem',
+          alignItems: 'stretch',
         }}
       >
-        <MemberListPanel
-          members={room?.members || []}
-          currentUser={currentUser}
-          isHost={isHost}
-          editMembersMode={editMembersMode}
-          onToggleEditMembers={() => setEditMembersMode(!editMembersMode)}
-          onRemoveMember={handleRemoveMember}
-          onOpenAnalytics={() => {
-            setAnalyticsTab('prematch');
-            setSubView('analytics');
-          }}
-          localWantsByUser={
-            currentUser?.name ? { [currentUser.name.toLowerCase()]: wantsToTry } : {}
-          }
-        />
+        {/* Left Column: Set Deadline + Add Members / Members List */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <LobbyControls
+            isHost={isHost}
+            deadline={deadline}
+            deadlineAt={room?.deadlineAt}
+            isOfficial={isOfficial}
+            hasStandings={rankedResults.length > 0}
+            onDeadlineChange={handleDeadlineChange}
+            onViewStandings={handleOpenLiveStandings}
+          />
 
+          <MemberListPanel
+            members={room?.members || []}
+            currentUser={currentUser}
+            isHost={isHost}
+            editMembersMode={editMembersMode}
+            onToggleEditMembers={() => setEditMembersMode(!editMembersMode)}
+            onRemoveMember={handleRemoveMember}
+            onAddMember={handleAddMember}
+            inviteInput={inviteInput}
+            onInviteInputChange={setInviteInput}
+            inviting={inviting}
+            isOfficial={isOfficial}
+            localWantsByUser={
+              currentUser?.name ? { [currentUser.name.toLowerCase()]: wantsToTry } : {}
+            }
+          />
+        </div>
+
+        {/* Right Column: 4 Preference Inputs */}
         <MemberPreferencesForm
+          formId="lobby-preferences-form"
           budget={budget}
           onBudgetChange={(value) => {
             setBudget(value);
@@ -501,10 +591,57 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory }) {
           locationPref={locationPref}
           onLocationChange={handleLocationChange}
           onSubmit={handleSaveAndStartMatching}
-          savingPrefs={savingPrefs}
-          onSavePreferences={savePreferencesToBackend}
-          prefsSaved={prefsSaved}
         />
+      </div>
+
+      {/* Centered Primary CTA */}
+      <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.75rem' }}>
+        <button
+          type="submit"
+          form="lobby-preferences-form"
+          disabled={savingPrefs}
+          className="cm-btn-orange"
+          style={{ width: '100%', maxWidth: '460px', height: '50px', fontSize: '0.96rem' }}
+        >
+          {savingPrefs ? 'SAVING...' : 'SAVE & START MATCHING'}
+        </button>
+      </div>
+
+      {/* Minimalist Bottom Bar: Group Analytics & Save Preferences */}
+      <div
+        style={{
+          marginTop: '1.75rem',
+          paddingTop: '1.15rem',
+          borderTop: '1.5px solid #fed7aa',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '1rem',
+        }}
+      >
+        <button
+          type="button"
+          className="cm-btn-outline"
+          onClick={() => {
+            setAnalyticsTab('prematch');
+            setSubView('analytics');
+          }}
+        >
+          GROUP ANALYTICS
+        </button>
+
+        <button
+          type="button"
+          className="cm-btn-outline"
+          onClick={savePreferencesToBackend}
+          style={{
+            borderColor: prefsSaved ? '#059669' : undefined,
+            color: prefsSaved ? '#059669' : undefined,
+          }}
+        >
+          {prefsSaved ? 'PREFERENCES SAVED' : 'SAVE PREFERENCES'}
+        </button>
       </div>
     </main>
   );

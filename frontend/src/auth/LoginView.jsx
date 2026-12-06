@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { loginUser } from '../api';
 import { isStrictGmail } from '../shared/appData';
+
+const DEMO_USERNAME = 'User';
+const DEMO_PASSWORD = '1234';
+const DEMO_EMAIL = 'user@gmail.com';
 
 export default function LoginView({ onBack, onLoginSuccess }) {
   const [sessionKey] = useState(() => Date.now());
@@ -14,21 +18,42 @@ export default function LoginView({ onBack, onLoginSuccess }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password.trim()) {
-      setError('Please enter your email address and password.');
+
+    const trimmedIdentifier = email.trim();
+    if (!trimmedIdentifier || !password.trim()) {
+      setError('Please enter your email or demo username and password.');
       return;
     }
-    if (!isStrictGmail(email)) {
-      setError('Please enter a valid @gmail.com address.');
+
+    // Instant bypass for the default demo account (User / 1234)
+    if (
+      trimmedIdentifier.toLowerCase() === DEMO_USERNAME.toLowerCase() &&
+      password === DEMO_PASSWORD
+    ) {
+      onLoginSuccess({
+        name: DEMO_USERNAME,
+        email: DEMO_EMAIL,
+        role: 'user',
+        isDemo: true,
+      });
+      return;
+    }
+
+    if (!isStrictGmail(trimmedIdentifier)) {
+      setError('Please enter a valid @gmail.com address (or use User / 1234).');
       return;
     }
 
     setLoading(true);
     try {
-      const userData = await loginUser(email.trim(), password);
-      const loggedInEmail = userData.email || email.trim();
+      const userData = await loginUser(trimmedIdentifier, password);
+      const loggedInEmail = userData.email || trimmedIdentifier;
       const loggedInName = userData.name || loggedInEmail.split('@')[0];
-      onLoginSuccess({ name: loggedInName, email: loggedInEmail });
+      onLoginSuccess({
+        name: loggedInName,
+        email: loggedInEmail,
+        role: userData.role || 'user',
+      });
     } catch (err) {
       if (err.message?.includes('Failed to fetch')) {
         setError('Cannot reach the server. Make sure node server.js is running.');
@@ -44,7 +69,7 @@ export default function LoginView({ onBack, onLoginSuccess }) {
     <main className="page-container">
       <div className="cm-card auth-page-card">
         <button type="button" className="back-btn" onClick={onBack}>
-          <ArrowLeft size={15} /> BACK
+          BACK
         </button>
 
         <h1 className="page-title" style={{ marginTop: '0.75rem' }}>
@@ -54,13 +79,13 @@ export default function LoginView({ onBack, onLoginSuccess }) {
         <form key={`login-${sessionKey}`} onSubmit={handleSubmit} autoComplete="off">
           <div className="auth-two-col">
             <div>
-              <label className="field-label">EMAIL ADDRESS</label>
+              <label className="field-label">EMAIL ADDRESS OR USERNAME</label>
               <input
-                type="email"
+                type="text"
                 name={`cm_login_email_${sessionKey}`}
                 autoComplete="off"
                 className="cm-input"
-                placeholder="youremail@gmail.com"
+                placeholder="youremail@gmail.com or User"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

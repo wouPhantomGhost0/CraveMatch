@@ -1,4 +1,6 @@
+import LogoMark from './LogoMark';
 import { useState, useEffect, useCallback } from 'react';
+
 import HomeMenu from './HomeMenu';
 import RoomLobby from './RoomLobby';
 import { fetchUserRooms } from './api';
@@ -12,6 +14,7 @@ import ExploreView from './pages/ExploreView';
 import LobbiesView from './pages/LobbiesView';
 import HistoryView from './pages/HistoryView';
 import InfoPagesView from './pages/InfoPagesView';
+import AiFinderView from './pages/AiFinderView';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -127,6 +130,7 @@ function App() {
     }
   };
 
+
   // Active Room Lobby
   if (currentUser && activeRoom) {
     return (
@@ -187,6 +191,8 @@ function App() {
             onStartLobby={handleCreateSession}
           />
         )}
+
+        {page === 'aiFinder' && <AiFinderView />}
 
         {page === 'lobbies' && (
           <LobbiesView

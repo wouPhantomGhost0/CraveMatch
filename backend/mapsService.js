@@ -1,4 +1,64 @@
 // backend/mapsService.js
+const fs = require('fs');
+const path = require('path');
+
+const LOCAL_RESTAURANTS_DIR = path.join(__dirname, '..', 'frontend', 'public', 'restaurants');
+const PHOTO_CACHE_FILE = path.join(__dirname, 'photoCache.json');
+const SUPPORTED_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
+
+let cachedPhotoMap = null;
+let cachedPhotoMapTime = 0;
+
+function getPhotoCacheMap() {
+  const now = Date.now();
+  if (cachedPhotoMap && now - cachedPhotoMapTime < 5000) {
+    return cachedPhotoMap;
+  }
+  try {
+    if (fs.existsSync(PHOTO_CACHE_FILE)) {
+      cachedPhotoMap = JSON.parse(fs.readFileSync(PHOTO_CACHE_FILE, 'utf8'));
+      cachedPhotoMapTime = now;
+      return cachedPhotoMap;
+    }
+  } catch {
+    // Ignore invalid JSON and use fallback
+  }
+  return {};
+}
+
+function toImageSlug(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function resolveRestaurantImage(shortName, fallbackUrl) {
+  const cleanName = String(shortName || '').trim();
+  if (!cleanName) return fallbackUrl;
+
+  const photoMap = getPhotoCacheMap();
+  if (photoMap[cleanName]) {
+    return photoMap[cleanName];
+  }
+
+  try {
+    const slug = toImageSlug(cleanName);
+    for (const ext of SUPPORTED_EXTS) {
+      const candidatePath = path.join(LOCAL_RESTAURANTS_DIR, `${slug}${ext}`);
+      if (fs.existsSync(candidatePath)) {
+        return `/restaurants/${slug}${ext}`;
+      }
+    }
+  } catch {
+    // Ignore filesystem errors
+  }
+
+  return fallbackUrl;
+}
 
 const FALLBACK_DAVAO_DEL_SUR = [
   {
@@ -181,6 +241,111 @@ const FALLBACK_DAVAO_DEL_SUR = [
     about: 'Heritage house restaurant serving buttermilk fried chicken and craft drinks in Obrero.',
     image: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=900&q=80',
   },
+  {
+    id: 13,
+    name: 'The Big OKKU Mart, Digos City',
+    shortName: 'The Big OKKU Mart',
+    cuisine: 'Korean & Ramen',
+    avgPrice: 145,
+    priceRange: '₱90 – ₱220',
+    rating: 4.6,
+    distanceKm: 1.0,
+    location: 'Mabini Street, Digos City',
+    menuTags: ['ramen', 'ramyun', 'korean', 'noodles', 'kimbap', 'milktea'],
+    contains: ['gluten', 'dairy', 'spicy'],
+    about: 'Korean mart and snack bar serving cooked Shin, Jin, Samyang, and Milky Tonkotsu ramen.',
+    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 14,
+    name: 'Yeong Korean Mart, Digos City',
+    shortName: 'Yeong Korean Mart',
+    cuisine: 'Korean & Ramen',
+    avgPrice: 130,
+    priceRange: '₱85 – ₱200',
+    rating: 4.5,
+    distanceKm: 1.3,
+    location: 'Rizal Avenue, Digos City',
+    menuTags: ['ramen', 'ramyun', 'korean', 'noodles', 'tteokbokki'],
+    contains: ['gluten', 'spicy'],
+    about: 'Popular self-cook and freshly prepared Korean ramen spot in downtown Digos.',
+    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 15,
+    name: 'LJ Bakeshop & Foodhaus, Digos City',
+    shortName: 'LJ Bakeshop & Foodhaus',
+    cuisine: 'Filipino & Noodle House',
+    avgPrice: 150,
+    priceRange: '₱85 – ₱280',
+    rating: 4.5,
+    distanceKm: 1.1,
+    location: 'Aurora Street, Digos City',
+    menuTags: ['noodles', 'lomi', 'batchoy', 'mami', 'pancit', 'filipino'],
+    contains: ['pork', 'gluten', 'eggs'],
+    about: 'Local Digos favorite for hot batchoy, chicken mami, lomi, and shareable pancit platters.',
+    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 16,
+    name: 'D’Leonor Inland Resort & Cafe, Santa Cruz',
+    shortName: 'D’Leonor Cafe Santa Cruz',
+    cuisine: 'Cafe & Filipino Dining',
+    avgPrice: 180,
+    priceRange: '₱110 – ₱320',
+    rating: 4.6,
+    distanceKm: 14.5,
+    location: 'Poblacion, Santa Cruz, Davao del Sur',
+    menuTags: ['cafe', 'coffee', 'iced coffee', 'silog', 'filipino', 'pastries', 'snacks'],
+    contains: ['dairy', 'gluten'],
+    about: 'Cozy cafe and family dining spot in Santa Cruz serving brewed coffee, silog meals, and merienda.',
+    image: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 17,
+    name: 'Kape Sta. Cruz & Grill, Santa Cruz',
+    shortName: 'Kape Sta. Cruz & Grill',
+    cuisine: 'Cafe & Grill',
+    avgPrice: 160,
+    priceRange: '₱95 – ₱280',
+    rating: 4.5,
+    distanceKm: 14.2,
+    location: 'National Highway, Santa Cruz, Davao del Sur',
+    menuTags: ['cafe', 'coffee', 'milktea', 'grilled', 'chicken', 'bbq', 'rice meals'],
+    contains: ['dairy'],
+    about: 'Popular highway stopover in Sta. Cruz known for iced espresso drinks, milktea, and grilled meals.',
+    image: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 18,
+    name: 'Astorga Seaside Seafood & Resto, Santa Cruz',
+    shortName: 'Astorga Seaside Resto',
+    cuisine: 'Seafood & Filipino',
+    avgPrice: 240,
+    priceRange: '₱160 – ₱420',
+    rating: 4.6,
+    distanceKm: 16.0,
+    location: 'Astorga, Santa Cruz, Davao del Sur',
+    menuTags: ['seafood', 'filipino', 'grilled tuna', 'sinigang', 'pancit', 'rice meals'],
+    contains: ['shellfish'],
+    about: 'Breezy coastal restaurant in Astorga, Sta. Cruz serving fresh seafood platters and Filipino favorites.',
+    image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 19,
+    name: 'Mt. Apo Trailhead Coffee & Bistro, Santa Cruz',
+    shortName: 'Mt. Apo Trailhead Coffee',
+    cuisine: 'Cafe & Pastries',
+    avgPrice: 145,
+    priceRange: '₱85 – ₱250',
+    rating: 4.7,
+    distanceKm: 15.8,
+    location: 'Darong / Sibulan, Santa Cruz, Davao del Sur',
+    menuTags: ['cafe', 'coffee', 'civet coffee', 'pastries', 'pasta', 'sandwiches'],
+    contains: ['dairy', 'gluten'],
+    about: 'Scenic cafe in Sta. Cruz highlighting local Mt. Apo specialty coffee, cakes, and light meals.',
+    image: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80',
+  },
 ];
 
 const DIGOS_CENTER = { lat: 6.7497, lon: 125.3572 };
@@ -201,9 +366,21 @@ const CUISINE_IMAGES = {
   default: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=900&q=80',
 };
 
+const RELATED_CRAVINGS = {
+  ramen: ['noodles', 'japanese', 'korean', 'soup', 'lomi', 'mami', 'batchoy', 'gyoza'],
+  noodles: ['ramen', 'pancit', 'pasta', 'lomi', 'mami', 'chinese'],
+  pizza: ['pasta', 'italian', 'burgers'],
+  burgers: ['fries', 'american', 'fast food', 'chicken'],
+  coffee: ['cafe', 'milktea', 'pastries', 'iced coffee'],
+  cafe: ['coffee', 'milktea', 'pastries', 'iced coffee'],
+  seafood: ['grilled', 'bbq', 'tuna', 'kinilaw', 'filipino'],
+  samgyup: ['korean', 'bbq', 'pork', 'grilled'],
+};
+
 let cachedDavaoDelSurSpots = null;
 let cacheTimestamp = 0;
 let inFlightFetch = null;
+const queriedOnDemand = new Set();
 const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes
 
 function haversineKm(lat1, lon1, lat2, lon2) {
@@ -241,7 +418,7 @@ function enrichOsmElement(el, idx) {
   let cuisineLabel = 'Local & Filipino Dining';
   let avgPrice = 220;
   let priceRange = '₱150 – ₱350';
-  let image = CUISINE_IMAGES.default;
+  let fallbackImage = CUISINE_IMAGES.default;
   const menuTags = [amenity];
   const contains = [];
 
@@ -250,12 +427,13 @@ function enrichOsmElement(el, idx) {
     rawCuisine.includes('coffee') ||
     lowerName.includes('coffee') ||
     lowerName.includes('cafe') ||
+    lowerName.includes('kape') ||
     lowerName.includes('milktea')
   ) {
     cuisineLabel = 'Cafe & Drinks';
     avgPrice = 140;
     priceRange = '₱90 – ₱240';
-    image = CUISINE_IMAGES.coffee;
+    fallbackImage = CUISINE_IMAGES.coffee;
     menuTags.push('coffee', 'iced coffee', 'milktea', 'pastries', 'cafe');
     contains.push('dairy');
   } else if (
@@ -269,14 +447,14 @@ function enrichOsmElement(el, idx) {
     cuisineLabel = 'Fast Food & Value Meals';
     avgPrice = 120;
     priceRange = '₱85 – ₱220';
-    image = CUISINE_IMAGES.fast_food;
+    fallbackImage = CUISINE_IMAGES.fast_food;
     menuTags.push('chicken', 'burgers', 'fries', 'rice meals', 'fast food');
     contains.push('gluten');
   } else if (rawCuisine.includes('pizza') || lowerName.includes('pizza')) {
     cuisineLabel = 'Pizza & Pasta';
     avgPrice = 280;
     priceRange = '₱220 – ₱450';
-    image = CUISINE_IMAGES.pizza;
+    fallbackImage = CUISINE_IMAGES.pizza;
     menuTags.push('pizza', 'pasta', 'italian');
     contains.push('dairy', 'gluten');
   } else if (
@@ -287,7 +465,7 @@ function enrichOsmElement(el, idx) {
     cuisineLabel = 'Japanese & Ramen';
     avgPrice = 250;
     priceRange = '₱190 – ₱400';
-    image = CUISINE_IMAGES.ramen;
+    fallbackImage = CUISINE_IMAGES.ramen;
     menuTags.push('ramen', 'japanese', 'noodles', 'gyoza');
     contains.push('gluten', 'eggs');
   } else if (
@@ -298,7 +476,7 @@ function enrichOsmElement(el, idx) {
     cuisineLabel = 'Korean BBQ & Grill';
     avgPrice = 320;
     priceRange = '₱250 – ₱500';
-    image = CUISINE_IMAGES.korean;
+    fallbackImage = CUISINE_IMAGES.korean;
     menuTags.push('korean', 'samgyup', 'pork', 'spicy');
     contains.push('pork', 'spicy');
   } else if (
@@ -309,7 +487,7 @@ function enrichOsmElement(el, idx) {
     cuisineLabel = 'Chinese & Dimsum';
     avgPrice = 240;
     priceRange = '₱150 – ₱420';
-    image = CUISINE_IMAGES.chinese;
+    fallbackImage = CUISINE_IMAGES.chinese;
     menuTags.push('chinese', 'dimsum', 'siomai', 'noodles');
     contains.push('gluten');
   } else if (
@@ -321,7 +499,7 @@ function enrichOsmElement(el, idx) {
     cuisineLabel = 'Seafood & Grill';
     avgPrice = 290;
     priceRange = '₱200 – ₱480';
-    image = CUISINE_IMAGES.seafood;
+    fallbackImage = CUISINE_IMAGES.seafood;
     menuTags.push('seafood', 'grilled', 'bbq', 'filipino');
     contains.push('shellfish');
   } else {
@@ -331,7 +509,7 @@ function enrichOsmElement(el, idx) {
           .replace(/_/g, ' ')
           .replace(/\b\w/g, (c) => c.toUpperCase())
       : 'Filipino & Comfort Food';
-    image = CUISINE_IMAGES.filipino;
+    fallbackImage = CUISINE_IMAGES.filipino;
     menuTags.push('filipino', 'silog', 'rice meals', 'chicken');
   }
 
@@ -363,14 +541,53 @@ function enrichOsmElement(el, idx) {
     menuTags: Array.from(new Set(menuTags)),
     contains,
     about: `${cuisineLabel} spot located in ${location}. Open for dine-in and group hangouts.`,
-    image,
+    image: resolveRestaurantImage(name, fallbackImage),
   };
+}
+
+async function queryNominatimSingle(q, startIdx = 0) {
+  const viewbox = '125.10,7.35,125.70,6.35';
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=25&bounded=1&viewbox=${viewbox}&q=${encodeURIComponent(q)}`;
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'CraveMatchApp/1.0 (student-project)',
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!response.ok) return [];
+  const results = await response.json();
+  const mapped = [];
+
+  for (const item of results) {
+    if (!item.name) continue;
+    const addr = item.address || {};
+    const elLike = {
+      id: item.place_id,
+      lat: parseFloat(item.lat),
+      lon: parseFloat(item.lon),
+      tags: {
+        name: item.name,
+        amenity: item.type || 'restaurant',
+        cuisine: item.extratags?.cuisine || '',
+        'addr:street': addr.road || addr.suburb || addr.neighbourhood || '',
+        'addr:city': addr.city || addr.town || addr.municipality || '',
+      },
+    };
+    const spot = enrichOsmElement(elLike, startIdx + mapped.length);
+    if (spot) mapped.push(spot);
+  }
+  return mapped;
 }
 
 async function fetchLiveDavaoDelSurRestaurants() {
   const now = Date.now();
   if (cachedDavaoDelSurSpots && now - cacheTimestamp < CACHE_TTL_MS) {
-    return cachedDavaoDelSurSpots;
+    return cachedDavaoDelSurSpots.map((spot) => ({
+      ...spot,
+      image: resolveRestaurantImage(spot.shortName, spot.image),
+    }));
   }
 
   if (inFlightFetch) {
@@ -378,7 +595,6 @@ async function fetchLiveDavaoDelSurRestaurants() {
   }
 
   inFlightFetch = (async () => {
-    const viewbox = '125.10,7.35,125.70,6.35';
     const queries = [
       'restaurant Digos City Davao del Sur',
       'cafe Digos City Davao del Sur',
@@ -387,6 +603,7 @@ async function fetchLiveDavaoDelSurRestaurants() {
       'restaurant Matina Davao City',
       'restaurant Lanang Davao City',
       'restaurant Santa Cruz Davao del Sur',
+      'cafe Santa Cruz Davao del Sur',
       'restaurant Bansalan Davao del Sur',
     ];
 
@@ -395,45 +612,23 @@ async function fetchLiveDavaoDelSurRestaurants() {
 
     for (const q of queries) {
       try {
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=25&bounded=1&viewbox=${viewbox}&q=${encodeURIComponent(q)}`;
-        const response = await fetch(url, {
-          headers: {
-            'User-Agent': 'CraveMatchApp/1.0 (student-project)',
-            Accept: 'application/json',
-          },
-          signal: AbortSignal.timeout(12000),
-        });
-
-        if (!response.ok) continue;
-        const results = await response.json();
-
-        for (const item of results) {
-          if (!item.name || seenIds.has(item.place_id)) continue;
-          seenIds.add(item.place_id);
-
-          const addr = item.address || {};
-          const elLike = {
-            id: item.place_id,
-            lat: parseFloat(item.lat),
-            lon: parseFloat(item.lon),
-            tags: {
-              name: item.name,
-              amenity: item.type || 'restaurant',
-              cuisine: item.extratags?.cuisine || '',
-              'addr:street': addr.road || addr.suburb || addr.neighbourhood || '',
-              'addr:city': addr.city || addr.town || addr.municipality || '',
-            },
-          };
-
-          const spot = enrichOsmElement(elLike, mapped.length);
-          if (spot) mapped.push(spot);
+        const items = await queryNominatimSingle(q, mapped.length);
+        for (const spot of items) {
+          if (!seenIds.has(spot.id)) {
+            seenIds.add(spot.id);
+            mapped.push(spot);
+          }
         }
-
         await new Promise((resolve) => setTimeout(resolve, 1050));
       } catch (err) {
         console.warn(`Nominatim query skipped (${q}):`, err.message);
       }
     }
+
+    const hydratedFallback = FALLBACK_DAVAO_DEL_SUR.map((spot) => ({
+      ...spot,
+      image: resolveRestaurantImage(spot.shortName, spot.image),
+    }));
 
     if (mapped.length > 0) {
       const davaoSpots = mapped.filter((s) =>
@@ -443,7 +638,6 @@ async function fetchLiveDavaoDelSurRestaurants() {
         (s) => !s.location.toLowerCase().includes('davao city')
       );
 
-      // Interleave Davao City and Davao del Sur spots so both appear in the first 50 items
       const interleaved = [];
       const maxLen = Math.max(davaoSpots.length, otherSpots.length);
       for (let i = 0; i < maxLen; i++) {
@@ -451,11 +645,12 @@ async function fetchLiveDavaoDelSurRestaurants() {
         if (otherSpots[i]) interleaved.push(otherSpots[i]);
       }
 
-      const merged =
-        davaoSpots.length < 6
-          ? [...interleaved, ...FALLBACK_DAVAO_DEL_SUR]
-          : interleaved;
+      const existingNames = new Set(interleaved.map((s) => s.shortName.toLowerCase()));
+      const extraCurated = hydratedFallback.filter(
+        (s) => !existingNames.has(s.shortName.toLowerCase())
+      );
 
+      const merged = [...extraCurated, ...interleaved];
       console.log(`Loaded ${merged.length} spots (${davaoSpots.length} live Davao City)!`);
       cachedDavaoDelSurSpots = merged;
       cacheTimestamp = Date.now();
@@ -463,7 +658,9 @@ async function fetchLiveDavaoDelSurRestaurants() {
     }
 
     console.warn('Using local Davao del Sur fallback list.');
-    return FALLBACK_DAVAO_DEL_SUR;
+    cachedDavaoDelSurSpots = hydratedFallback;
+    cacheTimestamp = Date.now();
+    return hydratedFallback;
   })();
 
   try {
@@ -475,22 +672,105 @@ async function fetchLiveDavaoDelSurRestaurants() {
 
 fetchLiveDavaoDelSurRestaurants().catch(() => {});
 
-async function getNearbyRestaurants({ radiusKm = 100, query = '' } = {}) {
-  const pool = await fetchLiveDavaoDelSurRestaurants();
+function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\bsta\.?\b/g, 'santa')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  const q = String(query || '').trim().toLowerCase();
-  const filtered = pool.filter((r) => {
-    const withinRadius = !radiusKm || r.distanceKm <= radiusKm;
-    const matchesQuery =
-      !q ||
-      r.name.toLowerCase().includes(q) ||
-      r.cuisine.toLowerCase().includes(q) ||
-      r.location.toLowerCase().includes(q) ||
-      (r.menuTags || []).some((t) => t.toLowerCase().includes(q));
-    return withinRadius && matchesQuery;
-  });
+function matchesText(spot, term) {
+  if (!term) return true;
+  const t = normalizeText(term);
+  const haystack = normalizeText(
+    `${spot.name} ${spot.cuisine} ${spot.location} ${(spot.menuTags || []).join(' ')}`
+  );
+  return haystack.includes(t);
+}
 
-  return filtered.length > 0 ? filtered : pool;
+async function getNearbyRestaurants({
+  radiusKm = 100,
+  query = '',
+  city = '',
+  minResults = 10,
+} = {}) {
+  let pool = await fetchLiveDavaoDelSurRestaurants();
+  const cleanQuery = String(query || '').trim();
+
+  // On-demand live fetch if the user searches a town/query not yet fetched
+  if (cleanQuery && !queriedOnDemand.has(cleanQuery.toLowerCase())) {
+    queriedOnDemand.add(cleanQuery.toLowerCase());
+    try {
+      const liveExtras = await queryNominatimSingle(cleanQuery, pool.length);
+      if (liveExtras.length > 0) {
+        const existingIds = new Set(pool.map((p) => p.id));
+        const newOnes = liveExtras.filter((e) => !existingIds.has(e.id));
+        if (newOnes.length > 0) {
+          pool = [...newOnes, ...pool];
+          if (cachedDavaoDelSurSpots) {
+            cachedDavaoDelSurSpots = pool;
+          }
+        }
+      }
+    } catch {
+      // Ignore on-demand network timeouts and continue with pool
+    }
+  }
+
+  const q = cleanQuery.toLowerCase();
+  const targetCity = String(city || '').trim().toLowerCase();
+
+  const isInCity = (spot) =>
+    !targetCity ||
+    normalizeText(spot.location).includes(normalizeText(targetCity)) ||
+    normalizeText(spot.name).includes(normalizeText(targetCity));
+
+  const isWithinRadius = (spot) => !radiusKm || spot.distanceKm <= radiusKm;
+
+  const picked = [];
+  const seenIds = new Set();
+  const addSpots = (list) => {
+    for (const spot of list) {
+      if (!seenIds.has(spot.id)) {
+        seenIds.add(spot.id);
+        picked.push(spot);
+      }
+    }
+  };
+
+  addSpots(pool.filter((r) => isInCity(r) && isWithinRadius(r) && matchesText(r, q)));
+
+  if (picked.length < minResults && q) {
+    const related = RELATED_CRAVINGS[q] || [];
+    if (related.length > 0) {
+      addSpots(
+        pool.filter(
+          (r) =>
+            isInCity(r) &&
+            isWithinRadius(r) &&
+            related.some((rel) => matchesText(r, rel))
+        )
+      );
+    }
+  }
+
+  if (picked.length < minResults && q) {
+    const nearbyExact = pool
+      .filter((r) => matchesText(r, q))
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+    addSpots(nearbyExact);
+  }
+
+  if (picked.length < minResults) {
+    addSpots(pool.filter((r) => isInCity(r)));
+  }
+  if (picked.length < minResults) {
+    addSpots([...pool].sort((a, b) => a.distanceKm - b.distanceKm));
+  }
+
+  return picked;
 }
 
 module.exports = { getNearbyRestaurants };

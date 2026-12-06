@@ -13,6 +13,61 @@ function getClient() {
   return client;
 }
 
+async function interpretDiningRequest(message, previousPreferences = {}){
+  const ai = getClient();
+  if(!ai){
+    throw new Error('Gemini is not configured. Set GEMINI_API_KEY in backend/.env.');
+  }
+
+    const prompt =
+    'Update the restaurant search preferences using the latest user message. ' +
+    'Treat the previous preferences as the current state and return the complete updated state. ' +
+    'Preserve previous values not mentioned in the latest message. Add items when the user says "also". ' +
+    'Replace a preference when the user says "instead". Clear a preference only when the user explicitly removes it. ' +
+    'Return only valid JSON with exactly these keys: ' +
+    '{"location":"","maxBudget":null,"wants":[],"avoids":[]}.\n' +
+    'Use an empty string, null, or an empty array when a preference is not set. ' +
+    'Do not invent preferences or restaurant names. Put allergies and foods to avoid in "avoids".\n' +
+    `Previous preferences: ${JSON.stringify(previousPreferences)}\n` +
+    `Latest user message: ${message}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: prompt,
+    config: {
+      responseMimeType: 'application/json',
+    },
+  });
+
+  let parsed;
+  try{
+    parsed = JSON.parse((response.text || '').trim());
+  }catch{
+    throw new Error('Gemini returned invalid preference JSON.');
+  }
+
+  if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)){
+    throw new Error('Gemini returned invalid preference data');
+  }
+
+  const cleanList=(items) =>
+    Array.isArray(items)
+      ? items
+        .filter((item)=> typeof item === 'string')
+        .map((item) => item.trim())
+        .filter(Boolean)
+      :[];
+
+  const budget = Number(parsed.maxBudget);
+
+  return{
+    location: typeof parsed.location === 'string' ? parsed.location.trim() : '',
+    maxBudget: Number.isFinite(budget) && budget > 0 ? budget : null,
+    wants: cleanList(parsed.wants),
+    avoids: cleanList(parsed.avoids),
+  };
+}
+
 // Plain-text explanation used when there is no key or the AI call fails
 function fallbackExplanation(topPicks, groupInfo) {
   if (!topPicks.length) {
@@ -49,4 +104,4 @@ async function explainTopPicks(topPicks, groupInfo = { groupBudget: null, restri
   }
 }
 
-module.exports = { explainTopPicks };
+module.exports = { explainTopPicks, interpretDiningRequest};

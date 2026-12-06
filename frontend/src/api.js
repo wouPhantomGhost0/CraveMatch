@@ -64,6 +64,21 @@ export async function fetchRestaurants(params = {}) {
   return data;
 }
 
+export async function searchAiFinder(message, previousPreferences = {}) {
+  const response = await fetch(`${API_BASE}/ai-finder/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, previousPreferences }),
+  });
+
+  const data = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(data.message || 'Could not search restaurants.');
+  }
+
+  return data;
+}
+
 export async function fetchRoom(code) {
   const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`);
   const data = await parseJsonSafe(response);

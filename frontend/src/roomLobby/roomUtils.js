@@ -1,3 +1,5 @@
+// frontend/src/roomLobby/roomUtils.js
+
 export const normalizeSpot = (spot) => ({
   ...spot,
   shortName: spot.shortName || spot.name,
@@ -59,6 +61,16 @@ export const matchesRequestedCity = (spot, rawLoc) => {
   });
 };
 
+const RELATED_WANT_TERMS = {
+  ramen: ['noodles', 'japanese', 'korean', 'soup', 'lomi', 'mami', 'batchoy', 'gyoza'],
+  noodles: ['ramen', 'pancit', 'pasta', 'lomi', 'mami', 'chinese'],
+  pizza: ['pasta', 'italian', 'burgers'],
+  burgers: ['fries', 'american', 'fast food', 'chicken'],
+  coffee: ['cafe', 'milktea', 'pastries', 'iced coffee'],
+  seafood: ['grilled', 'bbq', 'tuna', 'kinilaw', 'filipino'],
+  samgyup: ['korean', 'bbq', 'pork', 'grilled'],
+};
+
 export const filterAndRankSpotsByFourFactors = ({
   spots,
   members = [],
@@ -101,13 +113,8 @@ export const filterAndRankSpotsByFourFactors = ({
 
   const cleanLoc = String(locationPref || '').trim().toLowerCase();
 
-  // Filter the deck pool to the requested city/cities first whenever matching spots exist
-  const cityMatchedPool = cleanLoc
-    ? spots.filter((s) => matchesRequestedCity(s, cleanLoc))
-    : spots;
-  const activePool = cityMatchedPool.length > 0 ? cityMatchedPool : spots;
-
-  const scored = activePool.map((spot) => {
+  // Score the full pool so smaller towns (e.g. Bansalan, Sta. Cruz, Digos) still fill up to targetCount (10)
+  const scored = spots.map((spot) => {
     let score = 50;
     const price = spot.avgPrice || 250;
 
@@ -127,10 +134,10 @@ export const filterAndRankSpotsByFourFactors = ({
     ).length;
     score -= conflictCount * 100;
 
-    // Factor 1: Location boost
+    // Factor 1: Strong location boost so chosen city spots appear first, while nearby spots top up to 10
     const locMatch = matchesRequestedCity(spot, cleanLoc);
     if (cleanLoc) {
-      score += locMatch ? 40 : -25;
+      score += locMatch ? 65 : -10;
     }
 
     // Factor 2: Budget boost
@@ -144,16 +151,29 @@ export const filterAndRankSpotsByFourFactors = ({
       }
     }
 
-    // Factor 3: Foods & drinks wanted boost
+    // Factor 3: Foods & drinks wanted boost (exact + related cravings)
     const matchedWants = allWants.filter((want) =>
       searchableText.includes(want)
     );
-    score += matchedWants.length * 20;
+    const matchedRelatedWants = allWants.filter((want) => {
+      if (searchableText.includes(want)) return false;
+      const related = RELATED_WANT_TERMS[want] || [];
+      return related.some((rel) => searchableText.includes(rel));
+    });
+
+    score += matchedWants.length * 25;
+    score += matchedRelatedWants.length * 12;
+
+    // Slight proximity tie-breaker
+    const dist = Number(spot.distanceKm);
+    if (Number.isFinite(dist)) {
+      score -= Math.min(dist * 0.2, 8);
+    }
 
     return {
       ...spot,
       factorScore: score,
-      matchedWants,
+      matchedWants: [...matchedWants, ...matchedRelatedWants],
       hasConflict: conflictCount > 0,
       withinBudget: maxAllowedBudget === null || price <= maxAllowedBudget,
       withinLocation: locMatch,
@@ -165,7 +185,7 @@ export const filterAndRankSpotsByFourFactors = ({
   const safeFirst = scored.filter((s) => !s.hasConflict);
   const rest = scored.filter((s) => s.hasConflict);
 
-  return [...safeFirst, ...rest].slice(0, targetCount);
+  return [...safeFirst, ...rest].slice(0, Math.max(targetCount, 10));
 };
 
 export const isStrictGmailFormat = (email) => {

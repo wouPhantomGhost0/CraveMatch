@@ -8,11 +8,9 @@ export default function WelcomeView({ onNavigate }) {
           <h1>
             Stop the Group Chat Debate: <span>Find Where Everyone Actually Wants to Eat</span>
           </h1>
-          <p>
-            CraveMatch decides where your group should eat using 4 key factors:{' '}
-            <strong>location</strong>, <strong>personal budget</strong>,{' '}
-            <strong>foods &amp; drinks you want to try</strong>, and{' '}
-            <strong>foods &amp; drinks you want to avoid</strong>.
+          <p style={{ fontWeight: 400 }}>
+            CraveMatch narrows down the best dining spot for your group based on everyone&apos;s
+            location, budget, cravings, and dietary restrictions.
           </p>
           <div className="welcome-cta-row">
             <button

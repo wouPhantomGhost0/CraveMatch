@@ -1,4 +1,4 @@
-import { Utensils } from 'lucide-react';
+import LogoMark from '../LogoMark';
 
 export default function TopNav({ currentUser, page, onNavigate }) {
   return (
@@ -8,9 +8,7 @@ export default function TopNav({ currentUser, page, onNavigate }) {
         className="brand-logo-btn"
         onClick={() => onNavigate(currentUser ? 'home' : 'welcome')}
       >
-        <span className="brand-badge">
-          <Utensils size={20} />
-        </span>
+        <LogoMark size={38} />
         <span className="brand-script">
           Crave<span>Match</span>
         </span>
@@ -24,6 +22,13 @@ export default function TopNav({ currentUser, page, onNavigate }) {
             onClick={() => onNavigate('explore')}
           >
             EXPLORE
+          </button>
+          <button
+            type="button"
+            className={`nav-link-btn ${page === 'aiFinder' ? 'active' : ''}`}
+            onClick={() => onNavigate('aiFinder')}
+          >
+            AI FINDER
           </button>
           <button
             type="button"
