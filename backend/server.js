@@ -225,7 +225,7 @@ app.post('/api/auth/login', async (req, res) => {
         email: DEMO_USER.email,
       });
     }
-
+ts
     if (!isStrictGmailFormat(identifier)) {
       return res.status(400).json({
         message: 'Please sign in with a valid @gmail.com address (or User / 1234).',
@@ -252,14 +252,32 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
+// In-memory TTL cache for restaurant lookups (60 seconds)
+const restaurantCache = new Map();
+const CACHE_TTL_MS = 60 * 1000;
+
 // GET NEARBY RESTAURANTS (for Explore & Rate Spots)
 app.get('/api/restaurants', async (req, res) => {
   try {
     const radiusKm = req.query.radiusKm ? Number(req.query.radiusKm) : 100;
     const query = req.query.q || '';
     const limit = req.query.limit ? Number(req.query.limit) : 200;
+
+    const cacheKey = `${radiusKm}:${query}:${limit}`;
+    const cached = restaurantCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return res.json(cached.data);
+    }
+
     const restaurants = await getNearbyRestaurants({ radiusKm, query });
-    res.json(restaurants.slice(0, limit));
+    const sliced = restaurants.slice(0, limit);
+
+    restaurantCache.set(cacheKey, {
+      data: sliced,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    });
+
+    res.json(sliced);
   } catch (err) {
     console.error('Fetch restaurants error:', err);
     res.status(500).json({ message: 'Server error loading restaurants.' });
