@@ -1,3 +1,4 @@
+import TermsContent from '../shared/TermsContent';
 export default function InfoPagesView({ page, currentUser, onBack }) {
   return (
     <main className="page-container">
@@ -84,7 +85,11 @@ export default function InfoPagesView({ page, currentUser, onBack }) {
             </div>
           </div>
         )}
-
+        {page === 'terms' && (
+          <div style={{ marginTop: '1.25rem' }}>
+            <TermsContent />
+          </div>
+        )}
         {page === 'settings' && (
           <div style={{ marginTop: '1.25rem' }}>
             <h1 className="page-title" style={{ marginBottom: '1.25rem' }}>

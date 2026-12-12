@@ -212,7 +212,7 @@ function App() {
           />
         )}
 
-        {(page === 'about' || page === 'services' || page === 'settings') && (
+        {(page === 'about' || page === 'services' || page === 'settings' || page === 'terms') && (
           <InfoPagesView
             page={page}
             currentUser={currentUser}
@@ -237,7 +237,7 @@ function App() {
       {page === 'register' && (
         <RegisterView onBack={() => navigateTo('welcome')} onRegisterSuccess={handleAuthSuccess} />
       )}
-      {(page === 'about' || page === 'services' || page === 'settings') && (
+      {(page === 'about' || page === 'services' || page === 'settings' || page === 'terms') && (
         <InfoPagesView
           page={page}
           currentUser={null}
