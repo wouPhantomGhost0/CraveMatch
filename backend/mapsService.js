@@ -26,6 +26,17 @@ function getPhotoCacheMap() {
   return {};
 }
 
+function savePhotoToCache(restaurantName, imageUrl) {
+  const cleanName = String(restaurantName || '').trim();
+  const cleanUrl = String(imageUrl || '').trim();
+  if (!cleanName || !cleanUrl) return;
+  const current = getPhotoCacheMap();
+  current[cleanName] = cleanUrl;
+  fs.writeFileSync(PHOTO_CACHE_FILE, JSON.stringify(current, null, 2), 'utf8');
+  cachedPhotoMap = current;
+  cachedPhotoMapTime = Date.now();
+}
+
 function toImageSlug(name) {
   return String(name || '')
     .toLowerCase()
@@ -36,17 +47,25 @@ function toImageSlug(name) {
     .replace(/^-+|-+$/g, '');
 }
 
-function resolveRestaurantImage(shortName, fallbackUrl) {
+function resolveRestaurantImage(shortName, fallbackUrl, fullName = '') {
   const cleanName = String(shortName || '').trim();
-  if (!cleanName) return fallbackUrl;
+  const cleanFull = String(fullName || '').trim();
+  if (!cleanName && !cleanFull) return fallbackUrl;
 
   const photoMap = getPhotoCacheMap();
-  if (photoMap[cleanName]) {
-    return photoMap[cleanName];
+  if (cleanFull && photoMap[cleanFull]) return photoMap[cleanFull];
+  if (cleanName && photoMap[cleanName]) return photoMap[cleanName];
+
+  // Case-insensitive match in photoCache.json
+  const lowerTarget = (cleanName || cleanFull).toLowerCase();
+  for (const [key, url] of Object.entries(photoMap)) {
+    if (key.toLowerCase() === lowerTarget || lowerTarget.includes(key.toLowerCase())) {
+      return url;
+    }
   }
 
   try {
-    const slug = toImageSlug(cleanName);
+    const slug = toImageSlug(cleanName || cleanFull);
     for (const ext of SUPPORTED_EXTS) {
       const candidatePath = path.join(LOCAL_RESTAURANTS_DIR, `${slug}${ext}`);
       if (fs.existsSync(candidatePath)) {
@@ -58,6 +77,53 @@ function resolveRestaurantImage(shortName, fallbackUrl) {
   }
 
   return fallbackUrl;
+}
+
+// Fetch real restaurant photo from Google Maps Places API (if GOOGLE_MAPS_API_KEY is set)
+async function fetchGoogleMapsPlacePhoto(restaurantName, locationHint = 'Davao del Sur, Philippines') {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_PLACES_API_KEY;
+  if (!apiKey) return null;
+
+  const query = `${restaurantName} ${locationHint}`.trim();
+  try {
+    // Try Google Places API (New) v1 first
+    const v1Res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'places.displayName,places.photos',
+      },
+      body: JSON.stringify({ textQuery: query, maxResultCount: 1 }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (v1Res.ok) {
+      const v1Data = await v1Res.json();
+      const photoName = v1Data?.places?.[0]?.photos?.[0]?.name;
+      if (photoName) {
+        const photoUrl = `http://localhost:${process.env.PORT || 5000}/api/google-photo?name=${encodeURIComponent(photoName)}`;
+        savePhotoToCache(restaurantName, photoUrl);
+        return photoUrl;
+      }
+    }
+
+    // Fallback to Google Places Text Search (Legacy)
+    const legacyUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&key=${apiKey}`;
+    const legacyRes = await fetch(legacyUrl, { signal: AbortSignal.timeout(8000) });
+    if (legacyRes.ok) {
+      const legacyData = await legacyRes.json();
+      const photoRef = legacyData?.results?.[0]?.photos?.[0]?.photo_reference;
+      if (photoRef) {
+        const photoUrl = `http://localhost:${process.env.PORT || 5000}/api/google-photo?ref=${encodeURIComponent(photoRef)}`;
+        savePhotoToCache(restaurantName, photoUrl);
+        return photoUrl;
+      }
+    }
+  } catch (err) {
+    console.warn(`Google Maps photo lookup skipped for "${restaurantName}":`, err.message);
+  }
+  return null;
 }
 
 const FALLBACK_DAVAO_DEL_SUR = [
@@ -773,4 +839,10 @@ async function getNearbyRestaurants({
   return picked;
 }
 
-module.exports = { getNearbyRestaurants };
+module.exports = {
+  getNearbyRestaurants,
+  resolveRestaurantImage,
+  savePhotoToCache,
+  fetchGoogleMapsPlacePhoto,
+  getPhotoCacheMap,
+};

@@ -18,6 +18,16 @@ const userSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  role: {
+    type: String,
+    enum: ['user', 'restaurant_owner', 'admin'],
+    default: 'user',
+  },
+  managedRestaurant: {
+    type: String,
+    trim: true,
+    default: '',
+  },
   dietaryPreferences: {
     type: [String],
     default: [],
@@ -29,6 +39,75 @@ const userSchema = new mongoose.Schema({
 });
 
 const User = mongoose.model('User', userSchema);
+
+const blogPostSchema = new mongoose.Schema({
+  title: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  subtitle: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  content: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  restaurantName: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  restaurantLocation: {
+    type: String,
+    trim: true,
+    default: 'Digos City, Davao del Sur',
+  },
+  priceRange: {
+    type: String,
+    trim: true,
+    default: '₱150 – ₱350',
+  },
+  coverImage: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  highlightTip: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  authorId: {
+    type: String,
+    default: '',
+  },
+  authorName: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  authorEmail: {
+    type: String,
+    lowercase: true,
+    trim: true,
+    default: '',
+  },
+  authorRole: {
+    type: String,
+    enum: ['restaurant_owner', 'admin'],
+    default: 'restaurant_owner',
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+const BlogPost = mongoose.model('BlogPost', blogPostSchema);
 
 const memberSchema = new mongoose.Schema(
   {
@@ -82,7 +161,7 @@ const roomSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    default: 'active', // 'active' (before deadline) | 'official' (locked at deadline)
+    default: 'active',
   },
   deadline: {
     type: String,
@@ -90,7 +169,7 @@ const roomSchema = new mongoose.Schema({
   },
   deadlineAt: {
     type: Date,
-    default: () => new Date(Date.now() + 60 * 60 * 1000), // Defaults to 1 hour from creation
+    default: () => new Date(Date.now() + 60 * 60 * 1000),
   },
   endedAt: {
     type: Date,
@@ -126,4 +205,4 @@ const roomSchema = new mongoose.Schema({
 
 const Room = mongoose.model('Room', roomSchema);
 
-module.exports = { User, Room };
+module.exports = { User, Room, BlogPost };

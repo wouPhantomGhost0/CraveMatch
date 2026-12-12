@@ -4,8 +4,14 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
-const { User, Room } = require('./models');
-const { getNearbyRestaurants } = require('./mapsService');
+const { User, Room, BlogPost } = require('./models');
+const {
+  getNearbyRestaurants,
+  resolveRestaurantImage,
+  savePhotoToCache,
+  fetchGoogleMapsPlacePhoto,
+  getPhotoCacheMap,
+} = require('./mapsService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
 const { explainTopPicks, interpretDiningRequest } = require('./aiService');
 
@@ -14,11 +20,44 @@ app.use(cors());
 app.use(express.json());
 
 // Default quick-demo credentials (bypasses Gmail OTP verification)
+// Default accounts: Demo User + Site Admin (Maintainer) + Restaurant Owner Admins
 const DEMO_USER = {
   name: 'User',
   email: 'user@gmail.com',
   password: '1234',
+  role: 'user',
 };
+
+const SEEDED_STAFF_ACCOUNTS = [
+  {
+    name: 'CraveMatch Admin',
+    email: 'admin@gmail.com',
+    password: 'Admin1234!',
+    role: 'admin',
+    managedRestaurant: '',
+  },
+  {
+    name: 'The Nook Owner',
+    email: 'thenook.digos@gmail.com',
+    password: 'Owner1234!',
+    role: 'restaurant_owner',
+    managedRestaurant: 'The Nook, Digos City',
+  },
+  {
+    name: 'American Backyard Owner',
+    email: 'americanbackyard.digos@gmail.com',
+    password: 'Owner1234!',
+    role: 'restaurant_owner',
+    managedRestaurant: 'The American Backyard, Digos City',
+  },
+  {
+    name: 'Kanto Ramen Owner',
+    email: 'kantoramen.digos@gmail.com',
+    password: 'Owner1234!',
+    role: 'restaurant_owner',
+    managedRestaurant: 'Kanto Ramen & Gyoza House',
+  },
+];
 
 async function ensureDefaultDemoAccount() {
   try {
@@ -29,11 +68,66 @@ async function ensureDefaultDemoAccount() {
         name: DEMO_USER.name,
         email: DEMO_USER.email,
         password: hashedPassword,
+        role: 'user',
       });
-      console.log('Seeded default demo account (User / 1234)');
+    }
+
+    for (const acc of SEEDED_STAFF_ACCOUNTS) {
+      const found = await User.findOne({ email: acc.email });
+      if (!found) {
+        const hashedPassword = await bcrypt.hash(acc.password, 10);
+        await User.create({
+          name: acc.name,
+          email: acc.email,
+          password: hashedPassword,
+          role: acc.role,
+          managedRestaurant: acc.managedRestaurant,
+        });
+      }
+    }
+
+    const postCount = await BlogPost.countDocuments();
+    if (postCount === 0) {
+      await BlogPost.insertMany([
+        {
+          title: 'New Study Corner & Creamy Chicken Pesto Pasta at The Nook',
+          subtitle: 'Updated barkada platters & iced espresso menu on Quezon Avenue',
+          content:
+            'We just refreshed our afternoon study and barkada menu at The Nook, Digos City! Stop by Quezon Avenue for our signature Creamy Chicken Pesto Pasta, Brown Sugar Iced Latte, and shareable buffalo wings—all priced to fit student and group budgets under ₱250.',
+          restaurantName: 'The Nook, Digos City',
+          restaurantLocation: 'Quezon Avenue, Digos City',
+          priceRange: '₱150 – ₱350',
+          coverImage: resolveRestaurantImage(
+            'The Nook, Digos City',
+            'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=900&q=80'
+          ),
+          highlightTip: 'Owner Tip: Ask for our Barkada Pasta + Iced Coffee bundle from 2 PM to 6 PM.',
+          authorName: 'The Nook Owner',
+          authorEmail: 'thenook.digos@gmail.com',
+          authorRole: 'restaurant_owner',
+        },
+        {
+          title: 'Weekend Hickory Baby Back Ribs & Loaded Fries Feast',
+          subtitle: 'Fresh off the grill at The American Backyard on Rizal Avenue',
+          content:
+            'Planning a group dinner in Digos City? Our slow-smoked Hickory Baby Back Ribs Platter and Double Bacon Cheeseburgers are back on full weekend rotation. Create a CraveMatch lobby with your friends and vote us in for your next group hangout!',
+          restaurantName: 'The American Backyard, Digos City',
+          restaurantLocation: 'Rizal Avenue, Digos City',
+          priceRange: '₱250 – ₱480',
+          coverImage: resolveRestaurantImage(
+            'The American Backyard',
+            'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=900&q=80'
+          ),
+          highlightTip: 'Owner Tip: Our Hickory Ribs Platter easily feeds 3 to 4 people.',
+          authorName: 'American Backyard Owner',
+          authorEmail: 'americanbackyard.digos@gmail.com',
+          authorRole: 'restaurant_owner',
+        },
+      ]);
+      console.log('Seeded initial restaurant owner blog posts');
     }
   } catch (err) {
-    console.error('Demo account seed error:', err);
+    console.error('Seed accounts/posts error:', err);
   }
 }
 
@@ -223,9 +317,273 @@ app.post('/api/auth/login', async (req, res) => {
         id: demoRecord?._id || 'demo-user-id',
         name: DEMO_USER.name,
         email: DEMO_USER.email,
+        role: DEMO_USER.role || 'user',
+        managedRestaurant: DEMO_USER.managedRestaurant || '',
       });
     }
-ts
+    
+// ==================== FEATURED BLOG POSTS (RESTAURANT OWNERS & ADMINS) ====================
+
+// Public: Get all featured blog posts for the Home page
+app.get('/api/posts', async (req, res) => {
+  try {
+    const posts = await BlogPost.find().sort({ createdAt: -1 }).limit(20);
+    const hydrated = posts.map((p) => {
+      const obj = p.toObject();
+      obj.coverImage = resolveRestaurantImage(obj.restaurantName, obj.coverImage);
+      return obj;
+    });
+    res.json(hydrated);
+  } catch (err) {
+    console.error('Fetch blog posts error:', err);
+    res.status(500).json({ message: 'Server error loading featured blog posts.' });
+  }
+});
+
+// Create a new blog post (restaurant_owner or admin)
+app.post('/api/posts', async (req, res) => {
+  try {
+    const {
+      authorEmail,
+      title,
+      subtitle,
+      content,
+      restaurantName,
+      restaurantLocation,
+      priceRange,
+      coverImage,
+      highlightTip,
+    } = req.body;
+
+    const cleanEmail = String(authorEmail || '').trim().toLowerCase();
+    const author = await User.findOne({ email: cleanEmail });
+
+    if (!author || !['admin', 'restaurant_owner'].includes(author.role)) {
+      return res.status(403).json({
+        message: 'Only verified restaurant owners or site admins can publish blog posts.',
+      });
+    }
+
+    if (!String(title || '').trim() || !String(content || '').trim()) {
+      return res.status(400).json({ message: 'Blog title and content are required.' });
+    }
+
+    // Restaurant owners post for their assigned restaurant; site admins can pick any restaurant
+    const targetRestaurant =
+      author.role === 'restaurant_owner' && author.managedRestaurant
+        ? author.managedRestaurant
+        : String(restaurantName || author.managedRestaurant || '').trim();
+
+    if (!targetRestaurant) {
+      return res.status(400).json({ message: 'Please specify the restaurant name for this post.' });
+    }
+
+    let resolvedCover = String(coverImage || '').trim();
+    if (resolvedCover) {
+      savePhotoToCache(targetRestaurant, resolvedCover);
+      restaurantCache.clear();
+    } else {
+      resolvedCover =
+        (await fetchGoogleMapsPlacePhoto(targetRestaurant, restaurantLocation || 'Davao del Sur')) ||
+        resolveRestaurantImage(
+          targetRestaurant,
+          'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=900&q=80'
+        );
+    }
+
+    const post = await BlogPost.create({
+      title: String(title).trim(),
+      subtitle: String(subtitle || '').trim(),
+      content: String(content).trim(),
+      restaurantName: targetRestaurant,
+      restaurantLocation: String(restaurantLocation || 'Digos City, Davao del Sur').trim(),
+      priceRange: String(priceRange || '₱150 – ₱350').trim(),
+      coverImage: resolvedCover,
+      highlightTip: String(highlightTip || '').trim(),
+      authorId: String(author._id),
+      authorName: author.name,
+      authorEmail: author.email,
+      authorRole: author.role,
+    });
+
+    res.status(201).json(post);
+  } catch (err) {
+    console.error('Create blog post error:', err);
+    res.status(500).json({ message: 'Server error publishing blog post.' });
+  }
+});
+
+// Update an existing blog post (owner of the post or site admin)
+app.put('/api/posts/:id', async (req, res) => {
+  try {
+    const post = await BlogPost.findById(req.params.id);
+    if (!post) return res.status(404).json({ message: 'Blog post not found.' });
+
+    const cleanEmail = String(req.body.authorEmail || '').trim().toLowerCase();
+    const actor = await User.findOne({ email: cleanEmail });
+    if (!actor || !['admin', 'restaurant_owner'].includes(actor.role)) {
+      return res.status(403).json({ message: 'Unauthorized to edit this post.' });
+    }
+    if (actor.role !== 'admin' && post.authorEmail !== actor.email) {
+      return res.status(403).json({ message: 'You can only edit your own restaurant blog posts.' });
+    }
+
+    const { title, subtitle, content, restaurantLocation, priceRange, coverImage, highlightTip } =
+      req.body;
+    if (title !== undefined) post.title = String(title).trim();
+    if (subtitle !== undefined) post.subtitle = String(subtitle).trim();
+    if (content !== undefined) post.content = String(content).trim();
+    if (restaurantLocation !== undefined) post.restaurantLocation = String(restaurantLocation).trim();
+    if (priceRange !== undefined) post.priceRange = String(priceRange).trim();
+    if (highlightTip !== undefined) post.highlightTip = String(highlightTip).trim();
+    if (coverImage !== undefined && String(coverImage).trim()) {
+      post.coverImage = String(coverImage).trim();
+      savePhotoToCache(post.restaurantName, post.coverImage);
+      restaurantCache.clear();
+    }
+
+    await post.save();
+    res.json(post);
+  } catch (err) {
+    console.error('Update blog post error:', err);
+    res.status(500).json({ message: 'Server error updating blog post.' });
+  }
+});
+
+// Delete a blog post (owner of the post or site admin)
+app.delete('/api/posts/:id', async (req, res) => {
+  try {
+    const post = await BlogPost.findById(req.params.id);
+    if (!post) return res.status(404).json({ message: 'Blog post not found.' });
+
+    const cleanEmail = String(req.query.email || req.body?.authorEmail || '').trim().toLowerCase();
+    const actor = await User.findOne({ email: cleanEmail });
+    if (!actor || !['admin', 'restaurant_owner'].includes(actor.role)) {
+      return res.status(403).json({ message: 'Unauthorized to delete this post.' });
+    }
+    if (actor.role !== 'admin' && post.authorEmail !== actor.email) {
+      return res.status(403).json({ message: 'You can only delete your own restaurant blog posts.' });
+    }
+
+    await BlogPost.deleteOne({ _id: post._id });
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('Delete blog post error:', err);
+    res.status(500).json({ message: 'Server error deleting blog post.' });
+  }
+});
+
+// Site Admin: Create a Restaurant Owner or Admin account
+app.post('/api/admin/accounts', async (req, res) => {
+  try {
+    const { adminEmail, name, email, password, role, managedRestaurant } = req.body;
+    const actor = await User.findOne({ email: String(adminEmail || '').trim().toLowerCase() });
+    if (!actor || actor.role !== 'admin') {
+      return res.status(403).json({ message: 'Only site admins can provision owner/admin accounts.' });
+    }
+
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const targetRole = role === 'admin' ? 'admin' : 'restaurant_owner';
+
+    if (!cleanName || !cleanEmail || !password || password.length < 6) {
+      return res.status(400).json({ message: 'Name, Gmail, and password (6+ chars) are required.' });
+    }
+
+    const exists = await User.findOne({ $or: [{ email: cleanEmail }, { name: cleanEmail }] });
+    if (exists) {
+      return res.status(400).json({ message: 'An account with that email already exists.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+    const created = await User.create({
+      name: cleanName,
+      email: cleanEmail,
+      password: hashedPassword,
+      role: targetRole,
+      managedRestaurant: String(managedRestaurant || '').trim(),
+    });
+
+    res.status(201).json({
+      id: created._id,
+      name: created.name,
+      email: created.email,
+      role: created.role,
+      managedRestaurant: created.managedRestaurant,
+    });
+  } catch (err) {
+    console.error('Create staff account error:', err);
+    res.status(500).json({ message: 'Server error creating account.' });
+  }
+});
+
+// Admin / Restaurant Owner: Save real Google Maps photo URL or auto-fetch via Google Places API
+app.post('/api/admin/restaurant-photo', async (req, res) => {
+  try {
+    const { actorEmail, restaurantName, googleMapsImageUrl, autoFetchGoogle } = req.body;
+    const actor = await User.findOne({ email: String(actorEmail || '').trim().toLowerCase() });
+    if (!actor || !['admin', 'restaurant_owner'].includes(actor.role)) {
+      return res.status(403).json({ message: 'Only admins or restaurant owners can update restaurant photos.' });
+    }
+
+    const targetName =
+      actor.role === 'restaurant_owner' && actor.managedRestaurant
+        ? actor.managedRestaurant
+        : String(restaurantName || '').trim();
+
+    if (!targetName) {
+      return res.status(400).json({ message: 'Restaurant name is required.' });
+    }
+
+    let finalUrl = String(googleMapsImageUrl || '').trim();
+    if (!finalUrl && autoFetchGoogle) {
+      finalUrl = await fetchGoogleMapsPlacePhoto(targetName, 'Davao del Sur, Philippines');
+    }
+
+    if (!finalUrl) {
+      return res.status(400).json({
+        message:
+          'Provide a Google Maps image URL (right-click photo on Google Maps -> Copy image address) or set GOOGLE_MAPS_API_KEY in backend/.env.',
+      });
+    }
+
+    savePhotoToCache(targetName, finalUrl);
+    restaurantCache.clear();
+
+    res.json({
+      restaurantName: targetName,
+      imageUrl: finalUrl,
+      photoCache: getPhotoCacheMap(),
+    });
+  } catch (err) {
+    console.error('Save restaurant photo error:', err);
+    res.status(500).json({ message: 'Server error saving Google Maps photo.' });
+  }
+});
+
+// Secure proxy for Google Places photos so API key is never exposed to the browser
+app.get('/api/google-photo', async (req, res) => {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_PLACES_API_KEY;
+  if (!apiKey) return res.status(404).send('GOOGLE_MAPS_API_KEY not configured');
+
+  try {
+    const { name, ref } = req.query;
+    const targetUrl = name
+      ? `https://places.googleapis.com/v1/${name}/media?maxWidthPx=900&key=${apiKey}`
+      : `https://maps.googleapis.com/maps/api/place/photo?maxwidth=900&photo_reference=${encodeURIComponent(ref || '')}&key=${apiKey}`;
+
+    const upstream = await fetch(targetUrl);
+    if (!upstream.ok) return res.status(upstream.status).send('Photo unavailable');
+
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.send(buf);
+  } catch {
+    res.status(502).send('Failed to fetch Google Maps photo');
+  }
+});
+
     if (!isStrictGmailFormat(identifier)) {
       return res.status(400).json({
         message: 'Please sign in with a valid @gmail.com address (or User / 1234).',
@@ -246,6 +604,8 @@ ts
       id: user._id,
       name: user.name,
       email: user.email,
+      role: user.role || 'user',
+      managedRestaurant: user.managedRestaurant || '',
     });
   } catch (err) {
     res.status(500).json({ message: 'Server error during login.' });

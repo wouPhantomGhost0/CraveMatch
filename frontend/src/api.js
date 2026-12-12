@@ -153,3 +153,64 @@ export async function leaveRoom(code, user) {
   if (!response.ok) throw new Error(data.message || 'Could not leave room.');
   return data;
 }
+// ==================== FEATURED BLOG POSTS & ADMIN TOOLS ====================
+export async function fetchBlogPosts() {
+  const response = await fetch(`${API_BASE}/posts`);
+  const data = await parseJsonSafe(response);
+  if (!response.ok) return [];
+  return Array.isArray(data) ? data : [];
+}
+
+export async function createBlogPost(payload) {
+  const response = await fetch(`${API_BASE}/posts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not publish blog post.');
+  return data;
+}
+
+export async function updateBlogPost(id, payload) {
+  const response = await fetch(`${API_BASE}/posts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not update blog post.');
+  return data;
+}
+
+export async function deleteBlogPost(id, authorEmail) {
+  const response = await fetch(
+    `${API_BASE}/posts/${encodeURIComponent(id)}?email=${encodeURIComponent(authorEmail || '')}`,
+    { method: 'DELETE' }
+  );
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not delete blog post.');
+  return data;
+}
+
+export async function updateRestaurantGooglePhoto(payload) {
+  const response = await fetch(`${API_BASE}/admin/restaurant-photo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not save Google Maps photo.');
+  return data;
+}
+
+export async function createStaffAccount(payload) {
+  const response = await fetch(`${API_BASE}/admin/accounts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not create account.');
+  return data;
+}

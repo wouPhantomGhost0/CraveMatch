@@ -30,12 +30,12 @@ export default function LoginView({ onBack, onLoginSuccess }) {
       trimmedIdentifier.toLowerCase() === DEMO_USERNAME.toLowerCase() &&
       password === DEMO_PASSWORD
     ) {
-      onLoginSuccess({
-        name: DEMO_USERNAME,
-        email: DEMO_EMAIL,
-        role: 'user',
-        isDemo: true,
-      });
+     onLoginSuccess({
+     name: loggedInName,
+     email: loggedInEmail,
+     role: userData.role || 'user',
+     managedRestaurant: userData.managedRestaurant || '',
+   });
       return;
     }
 
