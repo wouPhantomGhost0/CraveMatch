@@ -422,3 +422,15 @@ body {
     padding: 0.85rem 1rem;
   }
 }
+.site-footer { margin-top: 3rem; padding: 1.75rem 1.5rem 1rem; background: #fff; border-top: 1px solid #fed7aa; color: #475569; }
+.site-footer-inner { max-width: 1100px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; justify-content: space-between; }
+.site-footer-brand { display: flex; align-items: center; gap: 0.75rem; }
+.site-footer-brand strong { color: #0f172a; font-size: 1rem; }
+.site-footer-brand p { margin: 0.15rem 0 0; font-size: 0.82rem; max-width: 320px; }
+.site-footer-links { display: flex; flex-wrap: wrap; gap: 1.25rem; }
+.site-footer-links button { background: none; border: none; padding: 0; font-weight: 600; font-size: 0.88rem; color: #475569; cursor: pointer; }
+.site-footer-links button:hover { color: #f4511e; }
+.site-footer-user { display: flex; align-items: center; gap: 1rem; font-size: 0.85rem; }
+.site-footer-user strong { color: #0f172a; }
+.site-footer-logout { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.8rem; border-radius: 8px; border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; font-weight: 600; cursor: pointer; }
+.site-footer-copy { max-width: 1100px; margin: 1.25rem auto 0; padding-top: 0.9rem; border-top: 1px solid #f1f5f9; font-size: 0.78rem; text-align: center; color: #94a3b8; }
