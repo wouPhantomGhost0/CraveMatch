@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, RefreshCw, MailCheck } from 'lucide-react';
 import { signupUser, sendGmailCode } from '../api';
 import { isStrictGmail, generateStrongPassword } from '../shared/appData';
+import TermsContent from '../shared/TermsContent';
 
 export default function RegisterView({ onBack, onRegisterSuccess }) {
   const [sessionKey] = useState(() => Date.now());
@@ -15,7 +16,8 @@ export default function RegisterView({ onBack, onRegisterSuccess }) {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
+  const [agreed, setAgreed] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
   const handleSendVerificationCode = async () => {
     setError('');
     setOtpNotice('');
@@ -55,7 +57,10 @@ export default function RegisterView({ onBack, onRegisterSuccess }) {
       setError('Please verify your real Gmail inbox first by clicking "SEND CODE".');
       return;
     }
-
+    if (!agreed) {
+      setError('Please read and accept the Terms and Conditions to create an account.');
+      return;
+    }
     setLoading(true);
     try {
       const userData = await signupUser(
@@ -224,7 +229,47 @@ export default function RegisterView({ onBack, onRegisterSuccess }) {
               {otpNotice}
             </div>
           )}
-
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.6rem',
+              maxWidth: '340px',
+              margin: '0 auto 1rem',
+              fontSize: '0.86rem',
+              color: '#334155',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              style={{ marginTop: '0.2rem', width: '16px', height: '16px', accentColor: '#f97316' }}
+            />
+            <span>
+              I have read and agree to the{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setShowTerms(true);
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: '#f4511e',
+                  fontWeight: 700,
+                  textDecoration: 'underline',
+                  cursor: 'pointer',
+                  fontSize: 'inherit',
+                }}
+              >
+                Terms and Conditions
+              </button>
+            </span>
+          </label>
           {error && <div className="error-banner">{error}</div>}
 
           <div style={{ maxWidth: '340px', margin: '0 auto' }}>
@@ -232,13 +277,71 @@ export default function RegisterView({ onBack, onRegisterSuccess }) {
               type="submit"
               className="cm-btn-orange"
               style={{ width: '100%' }}
-              disabled={loading}
+                            disabled={loading || !agreed}
             >
               {loading ? 'CREATING ACCOUNT...' : 'CREATE ACCOUNT'}
             </button>
           </div>
         </form>
       </div>
+            {showTerms && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Terms and Conditions"
+          onClick={() => setShowTerms(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 1000,
+            padding: '1rem',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#fff',
+              borderRadius: '16px',
+              maxWidth: '640px',
+              width: '100%',
+              maxHeight: '80vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto' }}>
+              <TermsContent />
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                gap: '0.75rem',
+                justifyContent: 'flex-end',
+                padding: '0.9rem 1.5rem',
+                borderTop: '1px solid #f1f5f9',
+              }}
+            >
+              <button type="button" className="cm-btn-outline" onClick={() => setShowTerms(false)}>
+                CLOSE
+              </button>
+              <button
+                type="button"
+                className="cm-btn-orange"
+                onClick={() => {
+                  setAgreed(true);
+                  setShowTerms(false);
+                }}
+              >
+                I AGREE
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
