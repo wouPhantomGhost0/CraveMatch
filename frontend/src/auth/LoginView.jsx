@@ -7,6 +7,24 @@ const DEMO_USERNAME = 'User';
 const DEMO_PASSWORD = '1234';
 const DEMO_EMAIL = 'user@gmail.com';
 
+const REMEMBER_KEY = 'cravematch_last_login';
+
+function readRemembered() {
+  try {
+    return JSON.parse(localStorage.getItem(REMEMBER_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function saveRemembered(name, identifier) {
+  try {
+    localStorage.setItem(REMEMBER_KEY, JSON.stringify({ name, identifier }));
+  } catch {
+    // storage unavailable: ignore
+  }
+}
+
 export default function LoginView({ onBack, onLoginSuccess }) {
   const [sessionKey] = useState(() => Date.now());
   const [email, setEmail] = useState('');
@@ -14,12 +32,25 @@ export default function LoginView({ onBack, onLoginSuccess }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [remembered, setRemembered] = useState(readRemembered);
+
+  const forgetAccount = () => {
+    try {
+      localStorage.removeItem(REMEMBER_KEY);
+    } catch {
+      // ignore
+    }
+    setRemembered(null);
+    setEmail('');
+    setPassword('');
+    setError('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    const trimmedIdentifier = email.trim();
+    const trimmedIdentifier = (remembered ? remembered.identifier : email).trim();
     if (!trimmedIdentifier || !password.trim()) {
       setError('Please enter your email or demo username and password.');
       return;
@@ -30,12 +61,13 @@ export default function LoginView({ onBack, onLoginSuccess }) {
       trimmedIdentifier.toLowerCase() === DEMO_USERNAME.toLowerCase() &&
       password === DEMO_PASSWORD
     ) {
-     onLoginSuccess({
-     name: loggedInName,
-     email: loggedInEmail,
-     role: userData.role || 'user',
-     managedRestaurant: userData.managedRestaurant || '',
-   });
+      saveRemembered(DEMO_USERNAME, DEMO_USERNAME);
+      onLoginSuccess({
+        name: DEMO_USERNAME,
+        email: DEMO_EMAIL,
+        role: 'user',
+        managedRestaurant: '',
+      });
       return;
     }
 
@@ -49,6 +81,7 @@ export default function LoginView({ onBack, onLoginSuccess }) {
       const userData = await loginUser(trimmedIdentifier, password);
       const loggedInEmail = userData.email || trimmedIdentifier;
       const loggedInName = userData.name || loggedInEmail.split('@')[0];
+      saveRemembered(loggedInName, loggedInEmail);
       onLoginSuccess({
         name: loggedInName,
         email: loggedInEmail,
@@ -78,18 +111,42 @@ export default function LoginView({ onBack, onLoginSuccess }) {
 
         <form key={`login-${sessionKey}`} onSubmit={handleSubmit} autoComplete="off">
           <div className="auth-two-col">
-            <div>
-              <label className="field-label">EMAIL ADDRESS OR USERNAME</label>
-              <input
-                type="text"
-                name={`cm_login_email_${sessionKey}`}
-                autoComplete="off"
-                className="cm-input"
-                placeholder="youremail@gmail.com or User"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
+            {remembered ? (
+              <div>
+                <label className="field-label">WELCOME BACK</label>
+                <div
+                  className="cm-input"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}
+                >
+                  <span>
+                    <strong>{remembered.name}</strong>
+                    <span style={{ color: '#64748b', marginLeft: '0.5rem', fontSize: '0.85rem' }}>
+                      {remembered.identifier}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={forgetAccount}
+                    style={{ background: 'none', border: 'none', color: '#f4511e', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Not you?
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="field-label">EMAIL ADDRESS OR USERNAME</label>
+                <input
+                  type="text"
+                  name={`cm_login_email_${sessionKey}`}
+                  autoComplete="off"
+                  className="cm-input"
+                  placeholder="youremail@gmail.com or User"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            )}
             <div>
               <label className="field-label">PASSWORD</label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -97,6 +154,7 @@ export default function LoginView({ onBack, onLoginSuccess }) {
                   type={showPassword ? 'text' : 'password'}
                   name={`cm_login_pass_${sessionKey}`}
                   autoComplete="new-password"
+                  autoFocus={Boolean(remembered)}
                   className="cm-input"
                   style={{ paddingRight: '2.6rem' }}
                   placeholder="your password"
