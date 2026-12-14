@@ -61,13 +61,20 @@ export default function LoginView({ onBack, onLoginSuccess }) {
       trimmedIdentifier.toLowerCase() === DEMO_USERNAME.toLowerCase() &&
       password === DEMO_PASSWORD
     ) {
-      saveRemembered(DEMO_USERNAME, DEMO_USERNAME);
-      onLoginSuccess({
-        name: DEMO_USERNAME,
-        email: DEMO_EMAIL,
-        role: 'user',
-        managedRestaurant: '',
-      });
+      setLoading(true);
+      try {
+        const userData = await loginUser(DEMO_EMAIL, DEMO_PASSWORD);
+        saveRemembered(DEMO_USERNAME, DEMO_USERNAME);
+        onLoginSuccess(userData);
+      } catch (err) {
+        setError(
+          err.message?.includes('Failed to fetch')
+            ? 'Cannot reach the server. Make sure node server.js is running.'
+            : err.message || 'Could not sign in.'
+        );
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 

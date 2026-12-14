@@ -1,10 +1,18 @@
 require('dotenv').config();
+const crypto = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const { User, Room, BlogPost } = require('./models');
+const { isUnderPriceRangeBudget } = require('./priceRange');
+const {
+  clearSessionCookie,
+  createSessionToken,
+  readSessionEmail,
+  serializeSessionCookie,
+} = require('./authSession');
 const {
   getNearbyRestaurants,
   resolveRestaurantImage,
@@ -15,9 +23,30 @@ const {
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
 const { explainTopPicks, interpretDiningRequest } = require('./aiService');
 
+if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
+  throw new Error('SESSION_SECRET must be set in production.');
+}
+if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_ORIGIN) {
+  throw new Error('FRONTEND_ORIGIN must be set in production.');
+}
+
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const FRONTEND_ORIGINS = (
+  process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
+)
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 const app = express();
-app.use(cors());
+app.use(cors({ origin: FRONTEND_ORIGINS, credentials: true }));
 app.use(express.json());
+
+function setSessionCookie(res, email) {
+  const token = createSessionToken(email, SESSION_SECRET);
+  res.setHeader('Set-Cookie', serializeSessionCookie(token, IS_PRODUCTION));
+}
 
 // Default quick-demo credentials (bypasses Gmail OTP verification)
 // Default accounts: Demo User + Site Admin (Maintainer) + Restaurant Owner Admins
@@ -286,11 +315,13 @@ app.post('/api/auth/signup', async (req, res) => {
     });
 
     pendingGmailOtps.delete(cleanEmail);
+    setSessionCookie(res, newUser.email);
 
     res.status(201).json({
       id: newUser._id,
       name: newUser.name,
       email: newUser.email,
+      role: newUser.role || 'user',
     });
   } catch (err) {
     if (err.code === 11000) {
@@ -313,6 +344,7 @@ app.post('/api/auth/login', async (req, res) => {
     ) {
       await ensureDefaultDemoAccount();
       const demoRecord = await User.findOne({ email: DEMO_USER.email });
+      setSessionCookie(res, DEMO_USER.email);
       return res.json({
         id: demoRecord?._id || 'demo-user-id',
         name: DEMO_USER.name,
@@ -321,7 +353,66 @@ app.post('/api/auth/login', async (req, res) => {
         managedRestaurant: DEMO_USER.managedRestaurant || '',
       });
     }
-    
+
+    if (!isStrictGmailFormat(identifier)) {
+      return res.status(400).json({
+        message: 'Please sign in with a valid @gmail.com address (or User / 1234).',
+      });
+    }
+
+    const user = await User.findOne({ email: identifier });
+    if (!user) {
+      return res.status(400).json({ message: 'Invalid email or password.' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(400).json({ message: 'Invalid email or password.' });
+    }
+
+    setSessionCookie(res, user.email);
+    res.json({
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role || 'user',
+      managedRestaurant: user.managedRestaurant || '',
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    res.status(500).json({ message: 'Server error during login.' });
+  }
+});
+
+app.get('/api/auth/session', async (req, res) => {
+  const email = readSessionEmail(req.headers.cookie, SESSION_SECRET);
+  if (!email) return res.status(401).json({ message: 'Not signed in.' });
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      res.setHeader('Set-Cookie', clearSessionCookie(IS_PRODUCTION));
+      return res.status(401).json({ message: 'Session is no longer valid.' });
+    }
+
+    return res.json({
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role || 'user',
+      managedRestaurant: user.managedRestaurant || '',
+    });
+  } catch (err) {
+    console.error('Session restore error:', err);
+    return res.status(500).json({ message: 'Could not restore the login session.' });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.setHeader('Set-Cookie', clearSessionCookie(IS_PRODUCTION));
+  res.json({ loggedOut: true });
+});
+
 // ==================== FEATURED BLOG POSTS (RESTAURANT OWNERS & ADMINS) ====================
 
 // Public: Get all featured blog posts for the Home page
@@ -584,34 +675,6 @@ app.get('/api/google-photo', async (req, res) => {
   }
 });
 
-    if (!isStrictGmailFormat(identifier)) {
-      return res.status(400).json({
-        message: 'Please sign in with a valid @gmail.com address (or User / 1234).',
-      });
-    }
-
-    const user = await User.findOne({ email: identifier });
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid email or password.' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid email or password.' });
-    }
-
-    res.json({
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role || 'user',
-      managedRestaurant: user.managedRestaurant || '',
-    });
-  } catch (err) {
-    res.status(500).json({ message: 'Server error during login.' });
-  }
-});
-
 // In-memory TTL cache for restaurant lookups (60 seconds)
 const restaurantCache = new Map();
 const CACHE_TTL_MS = 60 * 1000;
@@ -656,16 +719,35 @@ app.post('/api/ai-finder/search', async (req, res) => {
     return res.status(400).json({ message: 'Please keep your request under 1000 characters.' });
   }
 
-  try {
-    const rawPreviousPreferences = req.body && req.body.previousPreferences;
-    const previousPreferences =
-      rawPreviousPreferences &&
-      typeof rawPreviousPreferences === 'object' &&
-      !Array.isArray(rawPreviousPreferences)
-        ? rawPreviousPreferences
-        : {};
+  const rawPreviousPreferences = req.body && req.body.previousPreferences;
+  const previousPreferences =
+    rawPreviousPreferences &&
+    typeof rawPreviousPreferences === 'object' &&
+    !Array.isArray(rawPreviousPreferences)
+      ? rawPreviousPreferences
+      : {};
 
-    const preferences = await interpretDiningRequest(message, previousPreferences);
+  try {
+    const interpretation = await interpretDiningRequest(message, previousPreferences);
+    if (interpretation.intent === 'greeting') {
+      return res.json({
+        preferences: previousPreferences,
+        restaurants: [],
+        reply:
+          'Hey! I’m here to help you find a great place to eat. Tell me what you’re craving, your budget or location, or anything you need to avoid.',
+      });
+    }
+
+    if (interpretation.intent === 'out_of_scope') {
+      return res.json({
+        preferences: previousPreferences,
+        restaurants: [],
+        reply:
+          'That’s outside what I can help with. I can help find restaurants and work with your location, budget, cuisine preferences, or foods to avoid.',
+      });
+    }
+
+    const preferences = interpretation.preferences;
 
     // Pass live location/craving query to mapsService so smaller towns (e.g., Sta. Cruz) are fetched
     const liveQuery =
@@ -697,7 +779,7 @@ app.post('/api/ai-finder/search', async (req, res) => {
       if (
         preferences.maxBudget !== null &&
         preferences.maxBudget !== undefined &&
-        Number(restaurant.avgPrice) > Number(preferences.maxBudget)
+        !isUnderPriceRangeBudget(restaurant.priceRange, preferences.maxBudget)
       ) {
         return false;
       }

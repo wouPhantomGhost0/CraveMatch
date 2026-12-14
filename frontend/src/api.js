@@ -15,11 +15,32 @@ async function parseJsonSafe(response) {
 export async function loginUser(email, password) {
   const response = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
   const data = await parseJsonSafe(response);
   if (!response.ok) throw new Error(data.message || 'Invalid email or password.');
+  return data;
+}
+
+export async function fetchCurrentSession() {
+  const response = await fetch(`${API_BASE}/auth/session`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) return null;
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not restore the login session.');
+  return data;
+}
+
+export async function logoutUser() {
+  const response = await fetch(`${API_BASE}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not end the login session.');
   return data;
 }
 
@@ -37,6 +58,7 @@ export async function sendGmailCode(name, email) {
 export async function signupUser(name, email, password, verificationCode) {
   const response = await fetch(`${API_BASE}/auth/signup`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, email, password, verificationCode }),
   });

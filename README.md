@@ -13,6 +13,14 @@ Features
 - **Backend:** Node.js, Express
 - **Database:** MongoDB / Mongoose
 
+## Login Session Configuration
+
+Successful logins use a signed, HTTP-only cookie so the app can restore the user
+and their last screen after a refresh. In production, set `SESSION_SECRET` to a
+private, stable value and `FRONTEND_ORIGIN` to the frontend origin (multiple
+comma-separated origins are supported). Keep `SESSION_SECRET` out of source
+control. In local development, the session secret is temporary and restarting
+the backend signs the user out.
 
 
 ## Performance Testing & Optimization
