@@ -10,6 +10,10 @@ export default function AnalyticsView({
   votes = {},
   aiSummary,
   analyticsTab,
+  resultsAvailable,
+  votingStatus,
+  submittedMembers,
+  deadline,
   onReturnToLobby,
   onChangeAnalyticsTab,
   onStartRating,
@@ -865,6 +869,34 @@ export default function AnalyticsView({
             </div>
           </div>
         </div>
+      ) : !resultsAvailable ? (
+        <div
+          className="cm-card"
+          aria-live="polite"
+          style={{ maxWidth: '720px', margin: '0 auto', padding: '2rem', textAlign: 'center' }}
+        >
+          <h2 style={{ color: '#0f172a', marginTop: 0 }}>
+            {room?.votingStatus === 'completed'
+              ? 'Preparing post-match analytics'
+              : 'Post-match analytics are not ready yet'}
+          </h2>
+          <p style={{ color: '#475569', lineHeight: 1.6 }}>
+            {room?.votingStatus === 'completed'
+              ? 'Everyone has submitted their votes. Check back in a moment for the group analysis.'
+              : 'Results and post-match analytics will be available after everyone submits their votes or the voting deadline passes.'}
+          </p>
+          {room?.votingStatus === 'voting' && (
+            <p style={{ color: '#f97316', fontWeight: 800 }}>
+              {submittedMembers} of {totalMembers} members finished voting
+            </p>
+          )}
+          {deadline && room?.votingStatus === 'voting' && (
+            <p style={{ color: '#64748b', fontSize: '0.86rem' }}>Voting deadline: {deadline}</p>
+          )}
+          <button type="button" className="cm-btn-outline" onClick={onReturnToLobby}>
+            <ArrowLeft size={15} /> RETURN TO LOBBY
+          </button>
+        </div>
       ) : (
         /* ==================== POSTMATCH: BALANCED 2x2 BENTO + FULL-WIDTH AI SUMMARY ==================== */
         <div
@@ -1311,7 +1343,9 @@ export default function AnalyticsView({
                 style={{ marginTop: '1rem', width: '100%' }}
                 onClick={onStartRating}
               >
-                Start Rating {diningSpots.length} Spots Now
+                {votingStatus === 'voting'
+                  ? `Continue Voting ${diningSpots.length} Spots`
+                  : 'Return to Lobby to Mark Ready'}
               </button>
             )}
           </div>

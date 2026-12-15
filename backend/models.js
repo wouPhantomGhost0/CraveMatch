@@ -139,6 +139,20 @@ const memberSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isReady: {
+      type: Boolean,
+      default: false,
+    },
+    voteStatus: {
+      type: String,
+      enum: ['pending', 'submitted', 'abstained'],
+      default: 'pending',
+    },
+    voteChoices: {
+      type: Map,
+      of: String,
+      default: {},
+    },
   },
   { _id: false }
 );
@@ -162,6 +176,23 @@ const roomSchema = new mongoose.Schema({
   status: {
     type: String,
     default: 'active',
+  },
+  votingStatus: {
+    type: String,
+    enum: ['setup', 'voting', 'completed'],
+    default: 'setup',
+  },
+  votingSpotIds: {
+    type: [String],
+    default: [],
+  },
+  votingStartedAt: {
+    type: Date,
+    default: null,
+  },
+  votingCompletedAt: {
+    type: Date,
+    default: null,
   },
   deadline: {
     type: String,

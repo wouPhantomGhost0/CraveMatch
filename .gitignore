@@ -2,3 +2,7 @@
 node_modules/
 dist/
 .DS_Store
+/backend/ml/.venv/
+/backend/ml/__pycache__/
+/backend/ml/data/raw/
+/backend/ml/artifacts/

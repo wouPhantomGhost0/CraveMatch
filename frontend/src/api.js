@@ -141,14 +141,57 @@ export async function updateMemberPreferences(code, preferences) {
   return data;
 }
 
-export async function submitSpotVote(code, restaurantId, choice) {
+export async function updateMemberReadiness(code, user, ready) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/ready`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: user?.name, email: user?.email, ready }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not update readiness.');
+  return data;
+}
+
+export async function startRoomVoting(code, user, spotIds, override = false) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/voting/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: user?.name,
+      email: user?.email,
+      spotIds,
+      override,
+    }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not start voting.');
+  return data;
+}
+
+export async function submitSpotVote(code, restaurantId, choice, user) {
   const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/vote`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ restaurantId, choice }),
+    body: JSON.stringify({
+      restaurantId,
+      choice,
+      name: user?.name,
+      email: user?.email,
+    }),
   });
   const data = await parseJsonSafe(response);
   if (!response.ok) throw new Error(data.message || 'Could not record vote.');
+  return data;
+}
+
+export async function completeRoomVote(code, user) {
+  const response = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/vote/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: user?.name, email: user?.email }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not submit votes.');
   return data;
 }
 

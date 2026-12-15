@@ -12,6 +12,9 @@ export default function MemberListPanel({
   onInviteInputChange,
   inviting,
   isOfficial,
+  votingStatus,
+  readinessUpdating,
+  onReadyChange,
   localWantsByUser = {},
 }) {
   return (
@@ -59,7 +62,7 @@ export default function MemberListPanel({
             MEMBERS ({members.length || 0})
           </label>
 
-          {isHost && members.length > 1 && (
+          {isHost && members.length > 1 && votingStatus === 'setup' && (
             <button
               type="button"
               onClick={onToggleEditMembers}
@@ -86,6 +89,12 @@ export default function MemberListPanel({
               member.wantsToTry?.length > 0
                 ? member.wantsToTry
                 : localWantsByUser[member.name?.toLowerCase()] || [];
+            const voteStatusLabel =
+              member.voteStatus === 'submitted'
+                ? 'Vote submitted'
+                : member.voteStatus === 'abstained'
+                  ? 'No vote submitted by deadline'
+                  : 'Still voting';
 
             return (
               <div
@@ -131,7 +140,7 @@ export default function MemberListPanel({
                       </span>
                     )}
 
-                    {isHost && editMembersMode && !member.isHost && (
+                    {isHost && editMembersMode && votingStatus === 'setup' && !member.isHost && (
                       <button
                         type="button"
                         onClick={() => onRemoveMember(member)}
@@ -148,6 +157,61 @@ export default function MemberListPanel({
                       >
                         Remove
                       </button>
+                    )}
+                    {votingStatus === 'setup' && isMe ? (
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          color: member.isReady ? '#15803d' : '#64748b',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(member.isReady)}
+                          disabled={readinessUpdating}
+                          onChange={(event) => onReadyChange(event.target.checked)}
+                        />
+                        Ready
+                      </label>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: '7px',
+                          background:
+                            votingStatus === 'setup'
+                              ? member.isReady
+                                ? '#dcfce7'
+                                : '#f1f5f9'
+                              : member.voteStatus === 'submitted'
+                                ? '#dcfce7'
+                                : member.voteStatus === 'abstained'
+                                  ? '#fef3c7'
+                                  : '#ffedd5',
+                          color:
+                            votingStatus === 'setup'
+                              ? member.isReady
+                                ? '#15803d'
+                                : '#64748b'
+                              : member.voteStatus === 'submitted'
+                                ? '#15803d'
+                                : member.voteStatus === 'abstained'
+                                  ? '#a16207'
+                                  : '#c2410c',
+                        }}
+                      >
+                        {votingStatus === 'setup'
+                          ? member.isReady
+                            ? 'Ready'
+                            : 'Not ready'
+                          : voteStatusLabel}
+                      </span>
                     )}
                   </div>
                 </div>

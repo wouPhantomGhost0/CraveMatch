@@ -5,10 +5,97 @@ export default function ResultsView({
   spotCount,
   matchingAi,
   aiSummary,
+  resultsAvailable,
+  votingStatus,
+  submittedMembers,
+  totalMembers,
+  deadline,
+  currentMemberVoteStatus,
+  currentMemberVoteProgress = 0,
+  onContinueVoting,
   onOpenAnalytics,
   onReturnToLobby,
 }) {
   const topMatches = rankedResults.slice(0, 5);
+
+  if (!resultsAvailable) {
+    const votingInProgress = votingStatus === 'voting';
+    const calculatingResults = votingStatus === 'completed';
+    const canContinueVoting =
+      votingInProgress && currentMemberVoteStatus === 'pending' && onContinueVoting;
+
+    return (
+      <main className="page-container">
+        <h1 className="page-title" style={{ marginBottom: '1.75rem' }}>
+          {votingInProgress
+            ? 'VOTING IN PROGRESS'
+            : calculatingResults
+              ? 'PREPARING RESULTS'
+              : 'WAITING FOR VOTING'}
+        </h1>
+
+        <section
+          className="cm-card"
+          aria-live="polite"
+          style={{
+            maxWidth: '680px',
+            margin: '0 auto 1.5rem',
+            padding: '2rem',
+            textAlign: 'center',
+          }}
+        >
+          <h2 style={{ color: '#0f172a', marginTop: 0 }}>
+            {votingInProgress
+              ? 'Results will be available when voting closes'
+              : calculatingResults
+                ? 'Everyone has finished voting'
+                : 'Voting has not started yet'}
+          </h2>
+          <p style={{ color: '#475569', lineHeight: 1.6 }}>
+            {votingInProgress
+              ? 'Everyone can leave this screen and return later. Results and post-match analytics will appear after everyone submits their votes or the deadline passes.'
+              : calculatingResults
+                ? 'We are preparing the group ranking and analytics. Please check back in a moment.'
+                : 'The host will open voting after reviewing the group’s readiness.'}
+          </p>
+          {votingInProgress && (
+            <p style={{ color: '#f97316', fontWeight: 800 }}>
+              {submittedMembers} of {totalMembers} members finished voting
+            </p>
+          )}
+          {currentMemberVoteStatus === 'submitted' && (
+            <p style={{ color: '#15803d', fontWeight: 700 }}>
+              Your votes are submitted. You can return to the lobby while you wait.
+            </p>
+          )}
+          {currentMemberVoteStatus === 'abstained' && (
+            <p style={{ color: '#a16207', fontWeight: 700 }}>
+              No vote was submitted before the deadline.
+            </p>
+          )}
+          {deadline && votingInProgress && (
+            <p style={{ color: '#64748b', fontSize: '0.86rem' }}>
+              Voting deadline: {deadline}
+            </p>
+          )}
+        </section>
+
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          {canContinueVoting && (
+            <button type="button" className="cm-btn-orange" onClick={onContinueVoting}>
+              {currentMemberVoteProgress >= spotCount ? 'SUBMIT COMPLETED VOTE' : 'CONTINUE VOTING'}
+            </button>
+          )}
+          <button type="button" className="cm-btn-outline" onClick={onOpenAnalytics}>
+            <BarChart3 size={18} /> GROUP ANALYTICS
+          </button>
+          <button type="button" className="cm-btn-outline" onClick={onReturnToLobby}>
+            <ArrowLeft size={17} /> RETURN TO LOBBY
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page-container">
@@ -90,6 +177,17 @@ export default function ResultsView({
                 <div style={{ fontSize: '0.84rem', color: '#64748b', marginTop: '0.15rem' }}>
                   {spot.location} &bull; {spot.priceRange}
                 </div>
+                {spot.rating != null && (
+                  <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: '0.3rem' }}>
+                    Listed rating: {Number(spot.rating).toFixed(1)}/5
+                  </div>
+                )}
+                {spot.mlPredictedRating != null && (
+                  <div style={{ fontSize: '0.78rem', color: '#7c3aed', marginTop: '0.15rem' }}>
+                    ML estimate (Metro Manila training data):{' '}
+                    {Number(spot.mlPredictedRating).toFixed(1)}/5
+                  </div>
+                )}
               </div>
 
               <div

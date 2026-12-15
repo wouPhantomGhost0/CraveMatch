@@ -4,6 +4,7 @@ export default function RateSpotsView({
   spot,
   spotIndex,
   spotCount,
+  isSubmitting = false,
   onBack,
   onVote,
 }) {
@@ -87,6 +88,7 @@ export default function RateSpotsView({
             <button
               type="button"
               onClick={() => onVote('yes')}
+              disabled={isSubmitting}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -95,6 +97,7 @@ export default function RateSpotsView({
                 background: 'transparent',
                 border: 'none',
                 cursor: 'pointer',
+                opacity: isSubmitting ? 0.6 : 1,
               }}
             >
               <span
@@ -118,6 +121,7 @@ export default function RateSpotsView({
             <button
               type="button"
               onClick={() => onVote('no')}
+              disabled={isSubmitting}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
@@ -126,6 +130,7 @@ export default function RateSpotsView({
                 background: 'transparent',
                 border: 'none',
                 cursor: 'pointer',
+                opacity: isSubmitting ? 0.6 : 1,
               }}
             >
               <span

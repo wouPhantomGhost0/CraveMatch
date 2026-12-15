@@ -32,14 +32,19 @@ export default function LobbyControls({
   deadline,
   deadlineAt,
   isOfficial,
-  hasStandings,
+  resultsAvailable,
+  votingStatus,
+  deadlineReached,
+  allMembersReady,
+  readyMembers,
+  totalMembers,
   onDeadlineChange,
-  onViewStandings,
+  onStartVoting,
+  onViewResults,
 }) {
   const [countdown, setCountdown] = useState(() => formatCountdown(deadlineAt));
 
   useEffect(() => {
-    setCountdown(formatCountdown(deadlineAt));
     const timer = setInterval(() => {
       setCountdown(formatCountdown(deadlineAt));
     }, 1000);
@@ -101,7 +106,7 @@ export default function LobbyControls({
         }}
       >
         <label className="field-label" style={{ marginBottom: 0 }}>
-          {isHost ? 'SET DEADLINE (ONLY HOST CAN SET DEADLINE)' : 'MATCH DEADLINE'}
+          {isHost ? 'SET VOTING DEADLINE' : 'VOTING DEADLINE'}
         </label>
 
         <span
@@ -115,11 +120,15 @@ export default function LobbyControls({
             whiteSpace: 'nowrap',
           }}
         >
-          {isOfficial ? 'OFFICIAL RESULT' : countdown || 'ACTIVE'}
+          {isOfficial
+            ? 'VOTING CLOSED'
+            : deadlineReached
+              ? 'DEADLINE PASSED'
+              : countdown || 'ACTIVE'}
         </span>
       </div>
 
-      {isHost ? (
+      {isHost && !isOfficial ? (
         <>
           <input
             type="datetime-local"
@@ -188,18 +197,52 @@ export default function LobbyControls({
         </div>
       )}
 
+      {votingStatus === 'setup' && (
+        <div style={{ marginTop: '0.85rem' }}>
+          {isHost ? (
+            <>
+              <p style={{ color: '#475569', fontSize: '0.82rem', margin: '0 0 0.6rem' }}>
+                {readyMembers} of {totalMembers} members are ready.
+                {!allMembersReady && ' You can start anyway with an override.'}
+              </p>
+              <button
+                type="button"
+                className="cm-btn-orange"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={onStartVoting}
+                disabled={deadlineReached}
+              >
+                START VOTING
+              </button>
+            </>
+          ) : (
+            <p style={{ color: '#64748b', fontSize: '0.84rem', margin: 0 }}>
+              Waiting for the host to start voting.
+            </p>
+          )}
+        </div>
+      )}
+
+      {votingStatus === 'voting' && (
+        <p style={{ color: '#c2410c', fontSize: '0.84rem', fontWeight: 700, margin: '0.85rem 0 0' }}>
+          Voting in progress. Results will be available when voting closes.
+        </p>
+      )}
+
+      {votingStatus === 'completed' && (
+        <p style={{ color: '#15803d', fontSize: '0.84rem', fontWeight: 700, margin: '0.85rem 0 0' }}>
+          {resultsAvailable ? 'Voting is closed. Results are available.' : 'Voting is closed. Preparing results.'}
+        </p>
+      )}
+
       <div style={{ marginTop: '0.75rem' }}>
         <button
           type="button"
           className={isOfficial ? 'cm-btn-orange' : 'cm-btn-outline'}
           style={{ width: '100%', justifyContent: 'center', fontSize: '0.82rem' }}
-          onClick={onViewStandings}
+          onClick={onViewResults}
         >
-          {isOfficial
-            ? 'VIEW OFFICIAL WINNER'
-            : hasStandings
-              ? 'VIEW CURRENT STANDINGS'
-              : 'PREVIEW LIVE STANDINGS'}
+          VIEW RESULTS
         </button>
       </div>
     </div>

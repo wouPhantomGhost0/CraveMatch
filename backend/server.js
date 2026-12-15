@@ -22,6 +22,14 @@ const {
 } = require('./mapsService');
 const { getGroupBudget, getGroupRestrictions, rankRestaurants } = require('./analytics');
 const { explainTopPicks, interpretDiningRequest } = require('./aiService');
+const { predictRestaurantRatings } = require('./mlRatingService');
+const {
+  completeVotingIfEveryoneSubmitted,
+  finalizeExpiredVoting,
+  getUpdatedVoteCount,
+  getUnreadyMembers,
+  isDeadlineReached,
+} = require('./roomVoting');
 
 if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
   throw new Error('SESSION_SECRET must be set in production.');
@@ -46,6 +54,44 @@ app.use(express.json());
 function setSessionCookie(res, email) {
   const token = createSessionToken(email, SESSION_SECRET);
   res.setHeader('Set-Cookie', serializeSessionCookie(token, IS_PRODUCTION));
+}
+
+function findRoomMember(room, { name, email }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim().toLowerCase();
+  return room.members.find(
+    (member) =>
+      (cleanEmail && member.email && member.email.toLowerCase() === cleanEmail) ||
+      (cleanName && member.name.toLowerCase() === cleanName)
+  );
+}
+
+function serializeRoom(room) {
+  const result = room.toObject({ flattenMaps: true });
+  const resultsAvailable =
+    result.votingStatus === 'completed' && ['matched', 'official'].includes(result.status);
+
+  result.members = result.members.map((member) => {
+    const { voteChoices, ...publicMember } = member;
+    return {
+      ...publicMember,
+      voteProgress: Object.keys(voteChoices || {}).length,
+    };
+  });
+
+  if (!resultsAvailable) {
+    result.votes = {};
+    result.topMatches = [];
+    result.aiSummary = '';
+  }
+  result.voterChoices = {};
+  return result;
+}
+
+function sameStringArray(left, right) {
+  const a = Array.isArray(left) ? left.map(String) : [];
+  const b = Array.isArray(right) ? right.map(String) : [];
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 // Default quick-demo credentials (bypasses Gmail OTP verification)
@@ -885,7 +931,7 @@ app.post('/api/rooms/create', async (req, res) => {
       ],
     });
 
-    res.status(201).json(newRoom);
+    res.status(201).json(serializeRoom(newRoom));
   } catch (err) {
     res.status(500).json({ message: 'Server error creating room.' });
   }
@@ -901,7 +947,7 @@ app.get('/api/rooms/:code', async (req, res) => {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    res.json(room);
+    res.json(serializeRoom(room));
   } catch (err) {
     res.status(500).json({ message: 'Server error finding room.' });
   }
@@ -915,6 +961,9 @@ app.post('/api/rooms/:code/join', async (req, res) => {
 
     if (!room) {
       return res.status(404).json({ message: 'Room not found.' });
+    }
+    if (room.votingStatus === 'completed' || room.status === 'official') {
+      return res.status(409).json({ message: 'This lobby is closed to new members.' });
     }
 
     const rawIdentifier = String(req.body.email || '').trim().toLowerCase();
@@ -954,6 +1003,8 @@ app.post('/api/rooms/:code/join', async (req, res) => {
         budget: '',
         cannotEat: [],
         isHost: false,
+        isReady: false,
+        voteStatus: 'pending',
       });
       await room.save();
     } else {
@@ -969,7 +1020,7 @@ app.post('/api/rooms/:code/join', async (req, res) => {
       if (updated) await room.save();
     }
 
-    res.json(room);
+    res.json(serializeRoom(room));
   } catch (err) {
     console.error('Join room error:', err);
     res.status(500).json({ message: 'Server error adding member to room.' });
@@ -980,19 +1031,39 @@ app.post('/api/rooms/:code/join', async (req, res) => {
 app.put('/api/rooms/:code/settings', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
-    const { deadline, location } = req.body;
+    const { deadline, deadlineAt, location } = req.body;
 
     const room = await Room.findOne({ code });
     if (!room) {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
+    if (room.votingStatus === 'completed' || room.status === 'official') {
+      return res.status(409).json({ message: 'This lobby is already closed.' });
+    }
+    if (location !== undefined && room.votingStatus !== 'setup') {
+      return res.status(409).json({ message: 'Location cannot change after voting starts.' });
+    }
+
     if (deadline !== undefined) room.deadline = deadline;
-    if (location !== undefined) room.location = location;
+    if (deadlineAt !== undefined) {
+      const parsedDeadline = new Date(deadlineAt);
+      if (Number.isNaN(parsedDeadline.getTime())) {
+        return res.status(400).json({ message: 'Please choose a valid voting deadline.' });
+      }
+      room.deadlineAt = parsedDeadline;
+    }
+    if (location !== undefined && room.location !== location) {
+      room.location = location;
+      room.members.forEach((member) => {
+        member.isReady = false;
+      });
+    }
 
     await room.save();
-    res.json(room);
+    res.json(serializeRoom(room));
   } catch (err) {
+    console.error('Update room settings error:', err);
     res.status(500).json({ message: 'Server error updating room settings.' });
   }
 });
@@ -1001,31 +1072,132 @@ app.put('/api/rooms/:code/settings', async (req, res) => {
 app.put('/api/rooms/:code/preferences', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
-    const { name, email, budget, cannotEat, location } = req.body;
+    const { name, email, budget, wantsToTry, cannotEat, location } = req.body;
 
     const room = await Room.findOne({ code });
     if (!room) {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    const member = room.members.find(
-      (m) =>
-        (email && m.email.toLowerCase() === email.toLowerCase().trim()) ||
-        (name && m.name.toLowerCase() === name.toLowerCase().trim())
-    );
+    if (room.votingStatus !== 'setup') {
+      return res.status(409).json({ message: 'Preferences are locked after voting starts.' });
+    }
+
+    const member = findRoomMember(room, { name, email });
 
     if (!member) {
       return res.status(404).json({ message: 'Member not found in room.' });
     }
 
-    if (budget !== undefined) member.budget = budget;
-    if (cannotEat !== undefined) member.cannotEat = cannotEat;
-    if (location !== undefined) room.location = location;
+    let preferencesChanged = false;
+    if (budget !== undefined && member.budget !== budget) {
+      member.budget = budget;
+      preferencesChanged = true;
+    }
+    if (wantsToTry !== undefined && !sameStringArray(member.wantsToTry, wantsToTry)) {
+      member.wantsToTry = wantsToTry;
+      preferencesChanged = true;
+    }
+    if (cannotEat !== undefined && !sameStringArray(member.cannotEat, cannotEat)) {
+      member.cannotEat = cannotEat;
+      preferencesChanged = true;
+    }
+    if (location !== undefined && room.location !== location) {
+      room.location = location;
+      room.members.forEach((roomMember) => {
+        roomMember.isReady = false;
+      });
+    }
+    if (preferencesChanged) member.isReady = false;
 
     await room.save();
-    res.json(room);
+    res.json(serializeRoom(room));
   } catch (err) {
+    console.error('Save member preferences error:', err);
     res.status(500).json({ message: 'Server error saving preferences.' });
+  }
+});
+
+// MARK A MEMBER READY OR NOT READY BEFORE VOTING
+app.put('/api/rooms/:code/ready', async (req, res) => {
+  try {
+    const code = req.params.code.toUpperCase().trim();
+    const { name, email, ready } = req.body;
+    const room = await Room.findOne({ code });
+
+    if (!room) return res.status(404).json({ message: 'Room not found.' });
+    if (room.votingStatus !== 'setup') {
+      return res.status(409).json({ message: 'Readiness is locked after voting starts.' });
+    }
+    if (typeof ready !== 'boolean') {
+      return res.status(400).json({ message: 'Ready status must be true or false.' });
+    }
+
+    const member = findRoomMember(room, { name, email });
+    if (!member) return res.status(404).json({ message: 'Member not found in room.' });
+
+    member.isReady = ready;
+    await room.save();
+    res.json(serializeRoom(room));
+  } catch (err) {
+    console.error('Update readiness error:', err);
+    res.status(500).json({ message: 'Server error updating readiness.' });
+  }
+});
+
+// HOST STARTS VOTING; UNREADY MEMBERS REQUIRE AN EXPLICIT OVERRIDE
+app.post('/api/rooms/:code/voting/start', async (req, res) => {
+  try {
+    const code = req.params.code.toUpperCase().trim();
+    const { name, email, override = false, spotIds } = req.body;
+    const room = await Room.findOne({ code });
+
+    if (!room) return res.status(404).json({ message: 'Room not found.' });
+    if (room.votingStatus !== 'setup') {
+      return res.status(409).json({ message: 'Voting has already started or this lobby is closed.' });
+    }
+    if (isDeadlineReached(room.deadlineAt)) {
+      return res.status(409).json({ message: 'The voting deadline has passed. Set a new deadline first.' });
+    }
+
+    const member = findRoomMember(room, { name, email });
+    if (!member || !member.isHost) {
+      return res.status(403).json({ message: 'Only the lobby host can start voting.' });
+    }
+
+    const unreadyMembers = getUnreadyMembers(room.members);
+    if (unreadyMembers.length && override !== true) {
+      return res.status(409).json({
+        message: 'Some members are not ready. Confirm the override to start voting anyway.',
+        unreadyMembers: unreadyMembers.map((unready) => unready.name),
+      });
+    }
+
+    const cleanSpotIds = Array.isArray(spotIds)
+      ? [...new Set(spotIds.map((id) => String(id).trim()).filter(Boolean))]
+      : [];
+    if (!cleanSpotIds.length || cleanSpotIds.length > 100) {
+      return res.status(400).json({ message: 'Voting needs a valid restaurant list.' });
+    }
+
+    room.votingSpotIds = cleanSpotIds;
+    room.votingStatus = 'voting';
+    room.votingStartedAt = new Date();
+    room.votingCompletedAt = null;
+    room.status = 'active';
+    room.votes = new Map();
+    room.topMatches = [];
+    room.aiSummary = '';
+    room.members.forEach((roomMember) => {
+      roomMember.voteStatus = 'pending';
+      roomMember.voteChoices = new Map();
+    });
+
+    await room.save();
+    res.json(serializeRoom(room));
+  } catch (err) {
+    console.error('Start voting error:', err);
+    res.status(500).json({ message: 'Server error starting voting.' });
   }
 });
 
@@ -1033,24 +1205,86 @@ app.put('/api/rooms/:code/preferences', async (req, res) => {
 app.post('/api/rooms/:code/vote', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
-    const { restaurantId, choice } = req.body;
+    const { restaurantId, choice, name, email } = req.body;
 
     const room = await Room.findOne({ code });
     if (!room) {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    if (choice === 'yes' && restaurantId !== undefined) {
-      const key = String(restaurantId);
-      const currentCount = room.votes.get(key) || 0;
-      room.votes.set(key, currentCount + 1);
+    if (room.votingStatus !== 'voting') {
+      return res.status(409).json({ message: 'Voting is not currently open.' });
+    }
+    if (isDeadlineReached(room.deadlineAt)) {
+      finalizeExpiredVoting(room);
       await room.save();
+      return res.status(409).json({ message: 'The voting deadline has passed.' });
+    }
+    if (!['yes', 'no'].includes(choice) || restaurantId === undefined) {
+      return res.status(400).json({ message: 'Choose yes or no for a restaurant.' });
     }
 
-    res.json(room);
+    const member = findRoomMember(room, { name, email });
+    if (!member) return res.status(404).json({ message: 'Member not found in room.' });
+    if (member.voteStatus !== 'pending') {
+      return res.status(409).json({ message: 'Your voting is already submitted.' });
+    }
+
+    const key = String(restaurantId);
+    if (!room.votingSpotIds.includes(key)) {
+      return res.status(400).json({ message: 'This restaurant is not in the active voting list.' });
+    }
+
+    const previousChoice = member.voteChoices.get(key);
+    if (previousChoice === choice) {
+      return res.status(409).json({ message: 'You already voted on this restaurant.' });
+    }
+
+    const currentCount = room.votes.get(key) || 0;
+    room.votes.set(key, getUpdatedVoteCount(currentCount, previousChoice, choice));
+    member.voteChoices.set(key, choice);
+    await room.save();
+
+    res.json(serializeRoom(room));
   } catch (err) {
     console.error('Vote error:', err);
     res.status(500).json({ message: 'Server error recording vote.' });
+  }
+});
+
+// SUBMIT A MEMBER'S COMPLETED VOTE
+app.post('/api/rooms/:code/vote/complete', async (req, res) => {
+  try {
+    const code = req.params.code.toUpperCase().trim();
+    const { name, email } = req.body;
+    const room = await Room.findOne({ code });
+
+    if (!room) return res.status(404).json({ message: 'Room not found.' });
+    if (room.votingStatus !== 'voting') {
+      return res.status(409).json({ message: 'Voting is not currently open.' });
+    }
+    if (isDeadlineReached(room.deadlineAt)) {
+      finalizeExpiredVoting(room);
+      await room.save();
+      return res.status(409).json({ message: 'The voting deadline has passed.' });
+    }
+
+    const member = findRoomMember(room, { name, email });
+    if (!member) return res.status(404).json({ message: 'Member not found in room.' });
+    if (member.voteStatus === 'submitted') {
+      return res.json(serializeRoom(room));
+    }
+    if (member.voteChoices.size < room.votingSpotIds.length) {
+      return res.status(409).json({ message: 'Vote on every restaurant before submitting.' });
+    }
+
+    member.voteStatus = 'submitted';
+    completeVotingIfEveryoneSubmitted(room);
+    await room.save();
+    res.json(serializeRoom(room));
+  } catch (err) {
+    console.error('Complete vote error:', err);
+    res.status(500).json({ message: 'Server error submitting votes.' });
   }
 });
 
@@ -1064,17 +1298,22 @@ app.post('/api/rooms/:code/match', async (req, res) => {
       return res.status(404).json({ message: 'Room not found.' });
     }
 
-    const restaurants = await getNearbyRestaurants({ radiusKm: 100 });
-    const votesObj = Object.fromEntries(room.votes || new Map());
-
-    // Merge any fresh client-side votes passed in the request body
-    if (req.body && req.body.clientVotes) {
-      Object.entries(req.body.clientVotes).forEach(([id, choice]) => {
-        if (choice === 'yes' && !votesObj[id]) {
-          votesObj[id] = 1;
-        }
+    const deadlineReached = isDeadlineReached(room.deadlineAt);
+    if (room.votingStatus !== 'completed' && !finalizeExpiredVoting(room)) {
+      return res.status(409).json({
+        message:
+          room.votingStatus === 'setup'
+            ? 'Voting has not started yet.'
+            : 'Results are available after everyone votes or the deadline passes.',
       });
     }
+    if (deadlineReached && room.status !== 'official') {
+      room.status = 'official';
+      room.endedAt = new Date();
+    }
+
+    const restaurants = await getNearbyRestaurants({ radiusKm: 100 });
+    const votesObj = Object.fromEntries(room.votes || new Map());
 
     let { groupBudget, restrictions, top } = rankRestaurants(restaurants, room.members, {
       radiusKm: 100,
@@ -1099,6 +1338,12 @@ app.post('/api/rooms/:code/match', async (req, res) => {
       restrictions = getGroupRestrictions(room.members);
     }
 
+    try {
+      top = await predictRestaurantRatings(top);
+    } catch (err) {
+      console.warn('ML restaurant estimates unavailable; keeping existing ranking:', err.message);
+    }
+
     // Normalize scores into clean match percentages (48% - 98%) for the UI leaderboard
     const maxRaw = Math.max(...top.map((t) => t.score), 1);
     const rankedWithMatch = top.map((spot, idx) => {
@@ -1115,13 +1360,13 @@ app.post('/api/rooms/:code/match', async (req, res) => {
       restrictions,
     });
 
-    room.status = 'matched';
+    if (room.status !== 'official') room.status = 'matched';
     room.topMatches = rankedWithMatch;
     room.aiSummary = aiSummary;
     await room.save();
 
     res.json({
-      room,
+      room: serializeRoom(room),
       groupBudget,
       restrictions,
       topMatches: rankedWithMatch,
@@ -1155,8 +1400,9 @@ app.post('/api/rooms/:code/leave', async (req, res) => {
       return res.json({ deleted: true });
     }
 
+    completeVotingIfEveryoneSubmitted(room);
     await room.save();
-    res.json(room);
+    res.json(serializeRoom(room));
   } catch (err) {
     console.error('Leave room error', err);
     res.status(500).json({ message: 'Server error leaving room.' });
@@ -1174,13 +1420,15 @@ app.get('/api/my-rooms', async (req, res) => {
     }
 
     const allRooms = await Room.find().sort({ _id: -1 });
-    const myRooms = allRooms.filter((room) =>
-      room.members.some(
+    const myRooms = allRooms
+      .filter((room) =>
+        room.members.some(
         (m) =>
           (email && m.email && m.email.toLowerCase() === email) ||
           (name && m.name && m.name.toLowerCase() === name)
+        )
       )
-    );
+      .map(serializeRoom);
 
     res.json(myRooms);
   } catch (err) {

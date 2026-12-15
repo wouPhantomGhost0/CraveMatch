@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AnalyticsView from './roomLobby/AnalyticsView';
-import { updateRoomSettings, submitSpotVote, computeRoomMatch } from './api';
+import {
+  completeRoomVote,
+  computeRoomMatch,
+  startRoomVoting,
+  submitSpotVote,
+  updateMemberReadiness,
+  updateRoomSettings,
+} from './api';
 import LobbyHeader from './roomLobby/LobbyHeader';
 import LobbyControls from './roomLobby/LobbyControls';
 import MemberListPanel from './roomLobby/MemberListPanel';
@@ -15,7 +22,6 @@ import {
   isStrictGmailFormat,
   matchesUser,
   normalizeSpot,
-  parseBudgetNumber,
 } from './roomLobby/roomUtils';
 
 const QUICK_WANTS = ['Chicken', 'Ramen', 'Pizza', 'Coffee', 'Milktea', 'Silog', 'Burgers'];
@@ -51,17 +57,17 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
   const [cannotEat, setCannotEat] = useState([]);
   const [foodInput, setFoodInput] = useState('');
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [updatingReadiness, setUpdatingReadiness] = useState(false);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const announcedOfficialRef = useRef(false);
+  const finalizingMatchRef = useRef(false);
 
   // Rate Spots + Match state
   const [spotIndex, setSpotIndex] = useState(0);
-  const [votes, setVotes] = useState({});
   const [rankedResults, setRankedResults] = useState([]);
   const [aiSummary, setAiSummary] = useState('');
-  const [matchingAi, setMatchingAi] = useState(false);
+  const [voteSubmitting, setVoteSubmitting] = useState(false);
 
   const [diningSpots] = useDiningSpots(FALLBACK_SPOTS);
   const { room, setRoom, loading, lobbyError, setLobbyError } = useRoomLobby({
@@ -82,29 +88,33 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     return () => clearInterval(interval);
   }, []);
 
-  const isOfficial = Boolean(
-    room?.status === 'official' ||
-      (room?.deadlineAt && nowTick >= new Date(room.deadlineAt).getTime())
+  const votingStatus = room?.votingStatus || 'setup';
+  const deadlineReached = Boolean(
+    room?.deadlineAt && nowTick >= new Date(room.deadlineAt).getTime()
   );
+  const resultsAvailable = Boolean(
+    votingStatus === 'completed' && ['matched', 'official'].includes(room?.status)
+  );
+  const roomMembers = room?.members || [];
+  const currentMember = roomMembers.find((member) => matchesUser(member, currentUser));
+  const currentMemberVoteStatus = currentMember?.voteStatus || 'pending';
+  const submittedMembers = roomMembers.filter((member) => member.voteStatus === 'submitted').length;
+  const totalMembers = roomMembers.length;
+  const readyMembers = roomMembers.filter((member) => member.isReady).length;
+  const allMembersReady = totalMembers > 0 && readyMembers === totalMembers;
 
-  // Sync live topMatches from server polling so everyone sees current standings
+  // Calculate results only after every member submits or the voting deadline expires.
   useEffect(() => {
-    if (Array.isArray(room?.topMatches) && room.topMatches.length > 0) {
-      setRankedResults(room.topMatches.map(normalizeSpot));
-    }
-    if (room?.aiSummary) {
-      setAiSummary(room.aiSummary);
-    }
-  }, [room?.topMatches, room?.aiSummary]);
+    if (!room || finalizingMatchRef.current) return;
+    const shouldFinalize =
+      (room.votingStatus === 'completed' && !['matched', 'official'].includes(room.status)) ||
+      (room.votingStatus === 'voting' && deadlineReached);
+    if (!shouldFinalize) return;
 
-  // Automatically finalize & notify in-website the moment deadline expires
-  useEffect(() => {
-    if (!room || !isOfficial || announcedOfficialRef.current) return;
-    announcedOfficialRef.current = true;
-
+    finalizingMatchRef.current = true;
     (async () => {
       try {
-        const matchData = await computeRoomMatch(roomCode, votes);
+        const matchData = await computeRoomMatch(roomCode);
         const finalMatches = (matchData.topMatches || []).map(normalizeSpot);
         if (finalMatches.length > 0) {
           setRankedResults(finalMatches);
@@ -112,7 +122,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         if (matchData.aiSummary) setAiSummary(matchData.aiSummary);
         if (matchData.room) setRoom(matchData.room);
 
-        const winner = finalMatches[0] || rankedResults[0];
+        const winner = finalMatches[0];
         if (winner && onSaveHistory) {
           onSaveHistory({
             lobbyCode: roomCode,
@@ -127,7 +137,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
           });
         }
 
-        if (onPushNotification) {
+        if (onPushNotification && matchData.room?.status === 'official') {
           onPushNotification({
             title: `Lobby ${roomCode} Deadline Ended!`,
             message: winner
@@ -135,21 +145,22 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
               : `Lobby ${roomCode} match session has officially ended.`,
           });
         }
-      } catch {
-        // Ignore transient network errors; polling will retry
+      } catch (error) {
+        setLobbyError(error.message || 'Could not finalize voting results.');
+      } finally {
+        finalizingMatchRef.current = false;
       }
     })();
   }, [
-    isOfficial,
     room,
     roomCode,
-    votes,
-    rankedResults,
     onSaveHistory,
     onPushNotification,
     locationPref,
     deadline,
     setRoom,
+    setLobbyError,
+    deadlineReached,
   ]);
 
   // Dynamically filter & order the Rate Spots deck using all 4 deciding factors
@@ -164,6 +175,12 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     });
   }, [diningSpots, room?.members, locationPref, budget, wantsToTry, cannotEat]);
 
+  const votingDeck = (() => {
+    if (votingStatus !== 'voting' || !Array.isArray(room?.votingSpotIds)) return activeSpots;
+    const spotsById = new Map(diningSpots.map((spot) => [String(spot.id), spot]));
+    return room.votingSpotIds.map((id) => spotsById.get(String(id))).filter(Boolean);
+  })();
+
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(roomCode);
@@ -175,20 +192,23 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
   };
 
   const handleDeadlineChange = ({ deadline: nextLabel, deadlineAt: nextIso }) => {
-    announcedOfficialRef.current = false;
     setDeadline(nextLabel);
     localStorage.setItem(`cm_deadline_${roomCode}`, nextLabel);
     updateRoomSettings(roomCode, { deadline: nextLabel, deadlineAt: nextIso })
       .then((updatedRoom) => {
         if (updatedRoom) setRoom(updatedRoom);
       })
-      .catch(() => {});
+      .catch((error) => setLobbyError(error.message || 'Could not update the voting deadline.'));
   };
 
   const handleLocationChange = (val) => {
     setLocationPref(val);
     localStorage.setItem(`cm_location_${roomCode}`, val);
-    updateRoomSettings(roomCode, { location: val }).catch(() => {});
+    updateRoomSettings(roomCode, { location: val })
+      .then((updatedRoom) => {
+        if (updatedRoom) setRoom(updatedRoom);
+      })
+      .catch((error) => setLobbyError(error.message || 'Could not update the lobby location.'));
   };
 
   const handlePermanentLeave = async () => {
@@ -230,9 +250,12 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
       if (response.ok) {
         const data = await response.json();
         if (!data.deleted) setRoom(data);
+      } else {
+        const data = await response.json();
+        setLobbyError(data.message || 'Could not remove member.');
       }
-    } catch {
-      setLobbyError('Could not remove member.');
+    } catch (error) {
+      setLobbyError(error.message || 'Could not remove member.');
     }
   };
 
@@ -326,124 +349,129 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
       if (response.ok) {
         setRoom(data);
         setPrefsSaved(true);
-        return true;
+        return data;
       } else {
         setLobbyError(data.message || 'Could not save preferences.');
-        return false;
+        return null;
       }
     } catch {
       setLobbyError('Server error saving preferences.');
-      return false;
+      return null;
     } finally {
       setSavingPrefs(false);
     }
   };
 
-  const handleSaveAndStartMatching = async (e) => {
+  const handleSavePreferences = async (e) => {
     e.preventDefault();
-    if (isOfficial) {
-      setSubView('results');
-      return;
-    }
-    const ok = await savePreferencesToBackend();
-    if (ok) {
-      setSpotIndex(0);
-      setVotes({});
-      setSubView('rate');
-    }
+    if (votingStatus !== 'setup') return;
+    await savePreferencesToBackend();
   };
 
-  const computeFallbackResults = (finalVotes) => {
-    const members = room?.members || [];
-    const budgets = members
-      .map((m) => parseBudgetNumber(m.budget))
-      .filter((b) => b !== null);
-    const avgBudget =
-      budgets.length > 0 ? budgets.reduce((a, b) => a + b, 0) / budgets.length : 350;
-    const allRestrictions = members.flatMap((m) => m.cannotEat || []).map((r) => r.toLowerCase());
-
-    const scored = activeSpots.map((spot) => {
-      let score = 65;
-      if (finalVotes[spot.id] === 'yes') score += 24;
-      else score -= 12;
-      if ((spot.avgPrice || 250) <= avgBudget) score += 8;
-      else score -= 6;
-      if (locationPref && spot.withinLocation) {
-        score += 7;
-      }
-      if (spot.matchedWants?.length > 0) {
-        score += spot.matchedWants.length * 5;
-      }
-      const conflictCount = (spot.allergens || []).filter((a) =>
-        allRestrictions.includes(a.toLowerCase())
-      ).length;
-      score -= conflictCount * 10;
-      const clamped = Math.max(48, Math.min(98, Math.round(score)));
-      return { ...spot, matchScore: clamped };
-    });
-
-    scored.sort((a, b) => b.matchScore - a.matchScore);
-    return scored;
-  };
-
-  const runBackendAndGeminiMatch = async (finalVotes) => {
-    setMatchingAi(true);
-    try {
-      const matchData = await computeRoomMatch(roomCode, finalVotes);
-      const normalizedMatches = (matchData.topMatches || []).map(normalizeSpot);
-
-      if (normalizedMatches.length > 0) {
-        setRankedResults(normalizedMatches);
-      } else {
-        setRankedResults(computeFallbackResults(finalVotes));
-      }
-
-      if (matchData.aiSummary) {
-        setAiSummary(matchData.aiSummary);
-      }
-      if (matchData.room) {
-        setRoom(matchData.room);
-      }
-    } catch {
-      const fallback = computeFallbackResults(finalVotes);
-      setRankedResults(fallback);
-    } finally {
-      setMatchingAi(false);
-    }
-  };
-
-  const handleOpenLiveStandings = async () => {
+  const handleOpenResults = () => {
     setSubView('results');
-    await runBackendAndGeminiMatch(votes);
+  };
+
+  const handleFinishVoting = async () => {
+    try {
+      const completedRoom = await completeRoomVote(roomCode, currentUser);
+      setRoom(completedRoom);
+      setSubView('results');
+      return true;
+    } catch (error) {
+      setLobbyError(error.message || 'Could not submit your votes.');
+      return false;
+    }
   };
 
   const handleVoteSpot = async (choice) => {
-    if (isOfficial) {
-      setSubView('results');
+    if (votingStatus !== 'voting' || currentMemberVoteStatus !== 'pending') return;
+    const currentSpot = votingDeck[spotIndex];
+    if (!currentSpot) {
+      setLobbyError('The voting restaurant list is unavailable. Return to the lobby and try again.');
       return;
     }
 
-    const currentSpot = activeSpots[spotIndex];
-    const updatedVotes = { ...votes, [currentSpot.id]: choice };
-    setVotes(updatedVotes);
+    setVoteSubmitting(true);
+    try {
+      const updatedRoom = await submitSpotVote(roomCode, currentSpot.id, choice, currentUser);
+      setRoom(updatedRoom);
 
-    fetch(`http://localhost:5000/api/rooms/${roomCode}/vote`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        restaurantId: currentSpot.id,
-        choice,
-        voter: currentUser?.email || currentUser?.name,
-      }),
-    }).catch(() => {
-      submitSpotVote(roomCode, currentSpot.id, choice).catch(() => {});
+      const updatedMember = updatedRoom.members.find((member) => matchesUser(member, currentUser));
+      const progress = updatedMember?.voteProgress || 0;
+      if (progress < votingDeck.length) {
+        setSpotIndex(progress);
+        return;
+      }
+
+      const submitted = await handleFinishVoting();
+      if (!submitted) setSubView('lobby');
+    } catch (error) {
+      setLobbyError(error.message || 'Could not submit your vote.');
+    } finally {
+      setVoteSubmitting(false);
+    }
+  };
+
+  const handleToggleReady = async (ready) => {
+    if (votingStatus !== 'setup' || !currentMember) return;
+    setLobbyError('');
+    setUpdatingReadiness(true);
+    try {
+      let updatedRoom = room;
+      if (ready) {
+        updatedRoom = await savePreferencesToBackend();
+        if (!updatedRoom) return;
+      }
+      const readyRoom = await updateMemberReadiness(roomCode, currentUser, ready);
+      setRoom(readyRoom);
+    } catch (error) {
+      setLobbyError(error.message || 'Could not update readiness.');
+    } finally {
+      setUpdatingReadiness(false);
+    }
+  };
+
+  const handleStartVoting = async () => {
+    if (!isHost || votingStatus !== 'setup' || !activeSpots.length) return;
+    setLobbyError('');
+    const savedRoom = await savePreferencesToBackend();
+    if (!savedRoom) return;
+
+    const unready = savedRoom.members.filter((member) => !member.isReady);
+    const override = unready.length > 0;
+    if (
+      override &&
+      !window.confirm(
+        `${unready.map((member) => member.name).join(', ')} ${
+          unready.length === 1 ? 'is' : 'are'
+        } not ready. Start voting anyway?`
+      )
+    ) {
+      return;
+    }
+
+    const startSpots = filterAndRankSpotsByFourFactors({
+      spots: diningSpots,
+      members: savedRoom.members,
+      locationPref,
+      personalBudget: budget,
+      personalWants: wantsToTry,
+      personalAvoids: cannotEat,
     });
 
-    if (spotIndex + 1 < activeSpots.length) {
-      setSpotIndex(spotIndex + 1);
-    } else {
-      setSubView('results');
-      await runBackendAndGeminiMatch(updatedVotes);
+    try {
+      const startedRoom = await startRoomVoting(
+        roomCode,
+        currentUser,
+        startSpots.map((spot) => String(spot.id)),
+        override
+      );
+      setRoom(startedRoom);
+      setSpotIndex(0);
+      setSubView('rate');
+    } catch (error) {
+      setLobbyError(error.message || 'Could not start voting.');
     }
   };
 
@@ -465,12 +493,48 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
 
   // ==================== SUBVIEW 2: RATE SPOTS ====================
   if (subView === 'rate') {
-    const spot = activeSpots[spotIndex] || activeSpots[0];
+    if (votingStatus !== 'voting' || currentMemberVoteStatus !== 'pending') {
+      return (
+        <ResultsView
+          rankedResults={rankedResults}
+          spotCount={votingDeck.length}
+          matchingAi={false}
+          aiSummary={aiSummary}
+          resultsAvailable={resultsAvailable}
+          votingStatus={votingStatus}
+          submittedMembers={submittedMembers}
+          totalMembers={totalMembers}
+          deadline={deadline}
+          currentMemberVoteStatus={currentMemberVoteStatus}
+          onContinueVoting={() => setSubView('rate')}
+          onOpenAnalytics={() => {
+            setAnalyticsTab('prematch');
+            setSubView('analytics');
+          }}
+          onReturnToLobby={() => setSubView('lobby')}
+        />
+      );
+    }
+
+    const spot = votingDeck[spotIndex];
+    if (!spot) {
+      return (
+        <main className="page-container">
+          <div className="error-banner">
+            The voting restaurant list is unavailable. Return to the lobby and contact the host.
+          </div>
+          <button type="button" className="cm-btn-outline" onClick={() => setSubView('lobby')}>
+            RETURN TO LOBBY
+          </button>
+        </main>
+      );
+    }
     return (
       <RateSpotsView
         spot={spot}
         spotIndex={spotIndex}
-        spotCount={activeSpots.length}
+        spotCount={votingDeck.length}
+        isSubmitting={voteSubmitting}
         onBack={() => setSubView('lobby')}
         onVote={handleVoteSpot}
       />
@@ -482,13 +546,26 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     return (
       <ResultsView
         rankedResults={rankedResults}
-        spotCount={activeSpots.length}
-        matchingAi={matchingAi}
+        spotCount={votingDeck.length}
+        matchingAi={false}
         aiSummary={aiSummary}
-        isOfficial={isOfficial}
+        resultsAvailable={resultsAvailable}
+        votingStatus={votingStatus}
+        submittedMembers={submittedMembers}
+        totalMembers={totalMembers}
         deadline={deadline}
+        currentMemberVoteStatus={currentMemberVoteStatus}
+        currentMemberVoteProgress={currentMember?.voteProgress || 0}
+        onContinueVoting={() => {
+          if ((currentMember?.voteProgress || 0) >= votingDeck.length) {
+            handleFinishVoting();
+          } else {
+            setSpotIndex(currentMember?.voteProgress || 0);
+            setSubView('rate');
+          }
+        }}
         onOpenAnalytics={() => {
-          setAnalyticsTab('postmatch');
+          setAnalyticsTab('prematch');
           setSubView('analytics');
         }}
         onReturnToLobby={() => setSubView('lobby')}
@@ -505,12 +582,24 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         locationPref={locationPref}
         diningSpots={activeSpots}
         rankedResults={rankedResults}
-        votes={votes}
+        votes={room?.votes || {}}
         aiSummary={aiSummary}
         analyticsTab={analyticsTab}
+        resultsAvailable={resultsAvailable}
+        votingStatus={votingStatus}
+        submittedMembers={submittedMembers}
+        totalMembers={totalMembers}
+        deadline={deadline}
         onReturnToLobby={() => setSubView('lobby')}
         onChangeAnalyticsTab={setAnalyticsTab}
-        onStartRating={() => setSubView('rate')}
+        onStartRating={() => {
+          if (votingStatus === 'voting' && currentMemberVoteStatus === 'pending') {
+            setSpotIndex(currentMember?.voteProgress || 0);
+            setSubView('rate');
+          } else {
+            setSubView('lobby');
+          }
+        }}
       />
     );
   }
@@ -544,10 +633,16 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
             isHost={isHost}
             deadline={deadline}
             deadlineAt={room?.deadlineAt}
-            isOfficial={isOfficial}
-            hasStandings={rankedResults.length > 0}
+            isOfficial={votingStatus === 'completed'}
+            resultsAvailable={resultsAvailable}
+            votingStatus={votingStatus}
+            deadlineReached={deadlineReached}
+            allMembersReady={allMembersReady}
+            readyMembers={readyMembers}
+            totalMembers={totalMembers}
             onDeadlineChange={handleDeadlineChange}
-            onViewStandings={handleOpenLiveStandings}
+            onStartVoting={handleStartVoting}
+            onViewResults={handleOpenResults}
           />
 
           <MemberListPanel
@@ -561,7 +656,10 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
             inviteInput={inviteInput}
             onInviteInputChange={setInviteInput}
             inviting={inviting}
-            isOfficial={isOfficial}
+            isOfficial={votingStatus === 'completed'}
+            votingStatus={votingStatus}
+            readinessUpdating={updatingReadiness || savingPrefs}
+            onReadyChange={handleToggleReady}
             localWantsByUser={
               currentUser?.name ? { [currentUser.name.toLowerCase()]: wantsToTry } : {}
             }
@@ -569,43 +667,90 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         </div>
 
         {/* Right Column: 4 Preference Inputs */}
-        <MemberPreferencesForm
-          formId="lobby-preferences-form"
-          budget={budget}
-          onBudgetChange={(value) => {
-            setBudget(value);
-            setPrefsSaved(false);
-          }}
-          wantInput={wantInput}
-          onWantInputChange={setWantInput}
-          onAddWant={addWant}
-          quickWants={QUICK_WANTS}
-          wantsToTry={wantsToTry}
-          onRemoveWant={removeWant}
-          foodInput={foodInput}
-          onFoodInputChange={setFoodInput}
-          onAddRestriction={addRestriction}
-          quickRestrictions={QUICK_RESTRICTIONS}
-          cannotEat={cannotEat}
-          onRemoveRestriction={removeRestriction}
-          locationPref={locationPref}
-          onLocationChange={handleLocationChange}
-          onSubmit={handleSaveAndStartMatching}
-        />
+        {votingStatus === 'setup' ? (
+          <MemberPreferencesForm
+            formId="lobby-preferences-form"
+            budget={budget}
+            onBudgetChange={(value) => {
+              setBudget(value);
+              setPrefsSaved(false);
+            }}
+            wantInput={wantInput}
+            onWantInputChange={setWantInput}
+            onAddWant={addWant}
+            quickWants={QUICK_WANTS}
+            wantsToTry={wantsToTry}
+            onRemoveWant={removeWant}
+            foodInput={foodInput}
+            onFoodInputChange={setFoodInput}
+            onAddRestriction={addRestriction}
+            quickRestrictions={QUICK_RESTRICTIONS}
+            cannotEat={cannotEat}
+            onRemoveRestriction={removeRestriction}
+            locationPref={locationPref}
+            onLocationChange={(value) => {
+              setPrefsSaved(false);
+              handleLocationChange(value);
+            }}
+            onSubmit={handleSavePreferences}
+          />
+        ) : (
+          <section className="cm-card" style={{ padding: '1.5rem' }} aria-live="polite">
+            <h2 style={{ marginTop: 0, color: '#0f172a' }}>
+              {votingStatus === 'voting' ? 'Voting is open' : 'Voting is closed'}
+            </h2>
+            <p style={{ color: '#475569', lineHeight: 1.6 }}>
+              {votingStatus === 'voting'
+                ? currentMemberVoteStatus === 'submitted'
+                  ? 'Your votes are submitted. You can return to this lobby or view results while the group finishes.'
+                  : 'Continue voting now, or return later. Your progress is saved.'
+                : 'The group can review the final results and post-match analytics.'}
+            </p>
+            {votingStatus === 'voting' && (
+              <p style={{ color: '#f97316', fontWeight: 800 }}>
+                {submittedMembers} of {totalMembers} members finished voting
+              </p>
+            )}
+          </section>
+        )}
       </div>
 
       {/* Centered Primary CTA */}
-      <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.75rem' }}>
-        <button
-          type="submit"
-          form="lobby-preferences-form"
-          disabled={savingPrefs}
-          className="cm-btn-orange"
-          style={{ width: '100%', maxWidth: '460px', height: '50px', fontSize: '0.96rem' }}
-        >
-          {savingPrefs ? 'SAVING...' : 'SAVE & START MATCHING'}
-        </button>
-      </div>
+      {votingStatus === 'setup' && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.75rem' }}>
+          <button
+            type="submit"
+            form="lobby-preferences-form"
+            disabled={savingPrefs}
+            className="cm-btn-orange"
+            style={{ width: '100%', maxWidth: '460px', height: '50px', fontSize: '0.96rem' }}
+          >
+            {savingPrefs ? 'SAVING...' : prefsSaved ? 'PREFERENCES SAVED' : 'SAVE PREFERENCES'}
+          </button>
+        </div>
+      )}
+
+      {votingStatus === 'voting' && currentMemberVoteStatus === 'pending' && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.5rem' }}>
+          <button
+            type="button"
+            className="cm-btn-orange"
+            style={{ width: '100%', maxWidth: '460px', height: '50px', fontSize: '0.96rem' }}
+            onClick={() => {
+              if ((currentMember?.voteProgress || 0) >= votingDeck.length) {
+                handleFinishVoting();
+              } else {
+                setSpotIndex(currentMember?.voteProgress || 0);
+                setSubView('rate');
+              }
+            }}
+          >
+            {(currentMember?.voteProgress || 0) >= votingDeck.length
+              ? 'SUBMIT COMPLETED VOTE'
+              : 'CONTINUE VOTING'}
+          </button>
+        </div>
+      )}
 
       {/* Minimalist Bottom Bar: Group Analytics & Save Preferences */}
       <div
@@ -631,17 +776,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
           GROUP ANALYTICS
         </button>
 
-        <button
-          type="button"
-          className="cm-btn-outline"
-          onClick={savePreferencesToBackend}
-          style={{
-            borderColor: prefsSaved ? '#059669' : undefined,
-            color: prefsSaved ? '#059669' : undefined,
-          }}
-        >
-          {prefsSaved ? 'PREFERENCES SAVED' : 'SAVE PREFERENCES'}
-        </button>
       </div>
     </main>
   );
