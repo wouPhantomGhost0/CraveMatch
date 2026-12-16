@@ -29,3 +29,4 @@ Load and stress testing was performed using Grafana k6 against \GET /api/restaur
 - **Performance Analysis & Optimization Report:** [docs/performance-analysis.md](docs/performance-analysis.md)
 - **k6 Script & Raw Outputs:** [tests/performance/performance-test.js](tests/performance/performance-test.js)
 - **Key Result (20 VUs, 60s):** Reduced \p95\ latency by **74.03%** (\75.40 ms\ ? \19.58 ms\) and \max\ latency by **77.28%** (\231.19 ms\ ? \52.52 ms\) with **0.00%** errors via a 5-minute TTL cache, in-flight request coalescing, and startup pre-warming.
+
