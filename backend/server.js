@@ -40,10 +40,11 @@ if (process.env.NODE_ENV === 'production' && !process.env.FRONTEND_ORIGIN) {
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const FRONTEND_ORIGINS = (
-  process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
-)
-  .split(',')
+const FRONTEND_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...(process.env.FRONTEND_ORIGIN || '').split(','),
+]
   .map((origin) => origin.trim())
   .filter(Boolean);
 
@@ -903,7 +904,7 @@ app.post('/api/ai-finder/search', async (req, res) => {
   }
 });
 
-// CREATE ROOM ROUTE
+// CREATE ROOM ROUTE (SUPPORTS FRESH LOBBY OR REMATCH WITH EXISTING GROUP)
 app.post('/api/rooms/create', async (req, res) => {
   try {
     let code;
@@ -916,23 +917,69 @@ app.post('/api/rooms/create', async (req, res) => {
 
     const hostName = (req.body.host || 'Host').trim();
     const hostEmail = (req.body.email || '').trim().toLowerCase();
+    const incomingMembers = Array.isArray(req.body.members) ? req.body.members : [];
+    const location = String(req.body.location || '').trim();
+
+    let initialMembers = [];
+
+    if (incomingMembers.length > 0) {
+      const seen = new Set();
+      initialMembers = incomingMembers
+        .filter((m) => m && (m.email || m.name))
+        .map((m) => {
+          const cleanEmail = String(m.email || '').trim().toLowerCase();
+          const cleanName = String(m.name || '').trim();
+          const isHostMember =
+            (hostEmail && cleanEmail === hostEmail) ||
+            cleanName.toLowerCase() === hostName.toLowerCase();
+
+          return {
+            name: cleanName,
+            email: cleanEmail,
+            budget: String(m.budget || ''),
+            wantsToTry: Array.isArray(m.wantsToTry) ? m.wantsToTry : [],
+            cannotEat: Array.isArray(m.cannotEat) ? m.cannotEat : [],
+            isHost: isHostMember,
+            isReady: false,
+            voteStatus: 'pending',
+          };
+        })
+        .filter((m) => {
+          const key = m.email || m.name.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+    }
+
+    // Ensure the creator is always in the room as host
+    const hasHost = initialMembers.some(
+      (m) =>
+        (hostEmail && m.email === hostEmail) ||
+        m.name.toLowerCase() === hostName.toLowerCase()
+    );
+    if (!hasHost) {
+      initialMembers.unshift({
+        name: hostName,
+        email: hostEmail,
+        budget: '',
+        cannotEat: [],
+        isHost: true,
+        isReady: false,
+        voteStatus: 'pending',
+      });
+    }
 
     const newRoom = await Room.create({
       code,
       host: hostName,
-      members: [
-        {
-          name: hostName,
-          email: hostEmail,
-          budget: '',
-          cannotEat: [],
-          isHost: true,
-        },
-      ],
+      location,
+      members: initialMembers,
     });
 
     res.status(201).json(serializeRoom(newRoom));
   } catch (err) {
+    console.error('Create room error:', err);
     res.status(500).json({ message: 'Server error creating room.' });
   }
 });
@@ -953,7 +1000,7 @@ app.get('/api/rooms/:code', async (req, res) => {
   }
 });
 
-// JOIN A ROOM OR INVITE A MEMBER (ALLOWS DEMO USER + STRICTLY REGISTERED @GMAIL.COM ACCOUNTS)
+// JOIN A ROOM OR INVITE A MEMBER (ALLOWS EXISTING MEMBERS TO REJOIN FINISHED LOBBIES)
 app.post('/api/rooms/:code/join', async (req, res) => {
   try {
     const code = req.params.code.toUpperCase().trim();
@@ -961,9 +1008,6 @@ app.post('/api/rooms/:code/join', async (req, res) => {
 
     if (!room) {
       return res.status(404).json({ message: 'Room not found.' });
-    }
-    if (room.votingStatus === 'completed' || room.status === 'official') {
-      return res.status(409).json({ message: 'This lobby is closed to new members.' });
     }
 
     const rawIdentifier = String(req.body.email || '').trim().toLowerCase();
@@ -989,12 +1033,17 @@ app.post('/api/rooms/:code/join', async (req, res) => {
       });
     }
 
-    // 3. Prevent duplicate entries for the same registered user
+    // 3. Check if this registered user is already a member of the lobby
     const existingMember = room.members.find(
       (m) =>
         (m.email && m.email.toLowerCase() === registeredUser.email.toLowerCase()) ||
         m.name.toLowerCase() === registeredUser.name.toLowerCase()
     );
+
+    // 4. Only block brand-new members once voting is completed or an official spot is chosen
+    if (!existingMember && (room.votingStatus === 'completed' || room.status === 'official')) {
+      return res.status(409).json({ message: 'This lobby is closed to new members.' });
+    }
 
     if (!existingMember) {
       room.members.push({
@@ -1423,9 +1472,9 @@ app.get('/api/my-rooms', async (req, res) => {
     const myRooms = allRooms
       .filter((room) =>
         room.members.some(
-        (m) =>
-          (email && m.email && m.email.toLowerCase() === email) ||
-          (name && m.name && m.name.toLowerCase() === name)
+          (m) =>
+            (email && m.email && m.email.toLowerCase() === email) ||
+            (name && m.name && m.name.toLowerCase() === name)
         )
       )
       .map(serializeRoom);
@@ -1437,5 +1486,9 @@ app.get('/api/my-rooms', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+if (process.env.VERCEL !== '1') {
+  const PORT = process.env.PORT || 5000;
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+module.exports = app;

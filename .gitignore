@@ -6,3 +6,4 @@ dist/
 /backend/ml/__pycache__/
 /backend/ml/data/raw/
 /backend/ml/artifacts/
+*.zip

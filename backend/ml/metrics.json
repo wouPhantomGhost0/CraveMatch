@@ -1,0 +1,14 @@
+{
+  "trainedAtUtc": "2026-12-15T05:31:06.091194+00:00",
+  "trainingRows": 4754,
+  "testRows": 1189,
+  "modelMae": 0.3128,
+  "medianBaselineMae": 0.3922,
+  "target": "Zomato aggregate_rating (historical human rating)",
+  "features": [
+    "cuisine tags",
+    "average cost per person in PHP"
+  ],
+  "sourceRegion": "Metro Manila, Philippines",
+  "sourceDataDate": "2018 dataset release"
+}

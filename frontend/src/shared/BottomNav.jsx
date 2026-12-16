@@ -1,27 +1,40 @@
 import { LogOut } from 'lucide-react';
-import LogoMark from '../LogoMark';
 
-export default function BottomNav({ currentUser, onLogout, onNavigate }) {
-  const go = (page) => {
-    if (onNavigate) onNavigate(page);
+export default function BottomNav({ currentUser, page, onLogout, onNavigate }) {
+  const go = (targetPage) => {
+    if (onNavigate) onNavigate(targetPage);
   };
 
   return (
-    <footer className="site-footer">
-      <div className="site-footer-inner">
-        <div className="site-footer-brand">
-          <LogoMark size={34} />
-          <div>
-            <strong>CraveMatch</strong>
-            <p>Group dining preference matcher. Decide where to eat, together.</p>
-          </div>
-        </div>
+    <footer className="top-nav site-footer">
+      <nav className="nav-links" aria-label="Footer">
+        <button
+          type="button"
+          className={`nav-link-btn ${page === 'about' ? 'active' : ''}`}
+          onClick={() => go('about')}
+        >
+          ABOUT
+        </button>
+        <button
+          type="button"
+          className={`nav-link-btn ${page === 'services' ? 'active' : ''}`}
+          onClick={() => go('services')}
+        >
+          SERVICES
+        </button>
+        <button
+          type="button"
+          className={`nav-link-btn ${page === 'terms' ? 'active' : ''}`}
+          onClick={() => go('terms')}
+        >
+          TERMS &amp; CONDITIONS
+        </button>
+      </nav>
 
-        <nav className="site-footer-links" aria-label="Footer">
-          <button type="button" onClick={() => go('about')}>About</button>
-          <button type="button" onClick={() => go('services')}>Services</button>
-          <button type="button" onClick={() => go('terms')}>Terms &amp; Conditions</button>
-        </nav>
+      <div className="site-footer-right">
+        <span className="site-footer-copy">
+          &copy; {new Date().getFullYear()} CraveMatch. All rights reserved.
+        </span>
 
         {currentUser && (
           <div className="site-footer-user">
@@ -33,9 +46,6 @@ export default function BottomNav({ currentUser, onLogout, onNavigate }) {
             </button>
           </div>
         )}
-      </div>
-      <div className="site-footer-copy">
-        &copy; {new Date().getFullYear()} CraveMatch. All rights reserved.
       </div>
     </footer>
   );

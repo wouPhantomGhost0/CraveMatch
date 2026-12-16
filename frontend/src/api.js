@@ -1,4 +1,6 @@
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
+  : 'http://localhost:5000/api';
 
 async function parseJsonSafe(response) {
   const text = await response.text();
@@ -76,6 +78,17 @@ export async function fetchUserRooms(user) {
   const data = await parseJsonSafe(response);
   if (!response.ok) return [];
   return Array.isArray(data) ? data : [];
+}
+
+export async function createRoom(payload) {
+  const response = await fetch(`${API_BASE}/rooms/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) throw new Error(data.message || 'Could not create room.');
+  return data;
 }
 
 export async function fetchRestaurants(params = {}) {
@@ -218,6 +231,7 @@ export async function leaveRoom(code, user) {
   if (!response.ok) throw new Error(data.message || 'Could not leave room.');
   return data;
 }
+
 // ==================== FEATURED BLOG POSTS & ADMIN TOOLS ====================
 export async function fetchBlogPosts() {
   const response = await fetch(`${API_BASE}/posts`);

@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 import HomeMenu from './HomeMenu';
 import RoomLobby from './RoomLobby';
-import { fetchCurrentSession, fetchUserRooms, logoutUser } from './api';
+import { createRoom, fetchUserRooms, joinRoom, logoutUser } from './api';
 import { FEATURED_SPOTS, clearAllCookiesAndSession } from './shared/appData';
 import TopNav from './shared/TopNav';
 import BottomNav from './shared/BottomNav';
@@ -16,25 +16,12 @@ import HistoryView from './pages/HistoryView';
 import InfoPagesView from './pages/InfoPagesView';
 import AiFinderView from './pages/AiFinderView';
 
-const RESTORABLE_PAGES = new Set([
-  'home',
-  'explore',
-  'aiFinder',
-  'lobbies',
-  'history',
-  'about',
-  'services',
-  'settings',
-  'terms',
-]);
-
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [page, setPage] = useState('welcome');
   const [prevPage, setPrevPage] = useState('welcome');
 
   const [activeRoom, setActiveRoom] = useState(null);
-  const [restoringSession, setRestoringSession] = useState(true);
   const [sessionNotice, setSessionNotice] = useState('');
   const [roomError, setRoomError] = useState('');
   const [myRooms, setMyRooms] = useState([]);
@@ -48,50 +35,6 @@ function App() {
       return [];
     }
   });
-
-  useEffect(() => {
-    let active = true;
-
-    const restoreSession = async () => {
-      try {
-        const user = await fetchCurrentSession();
-        if (!active || !user) return;
-
-        const savedPage = localStorage.getItem('cravematch_active_page');
-        setCurrentUser(user);
-        setPage(RESTORABLE_PAGES.has(savedPage) ? savedPage : 'home');
-        setPrevPage('home');
-        setActiveRoom(localStorage.getItem('cravematch_active_room') || null);
-      } catch (error) {
-        console.error('Could not restore the login session:', error);
-        if (active) {
-          setSessionNotice('Could not check your saved login. Check that the backend is running, then refresh.');
-        }
-      } finally {
-        if (active) setRestoringSession(false);
-      }
-    };
-
-    restoreSession();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!currentUser) return;
-
-    try {
-      localStorage.setItem('cravematch_active_page', page);
-      if (activeRoom) {
-        localStorage.setItem('cravematch_active_room', activeRoom);
-      } else {
-        localStorage.removeItem('cravematch_active_room');
-      }
-    } catch (error) {
-      console.error('Could not save the current screen:', error);
-    }
-  }, [currentUser, page, activeRoom]);
 
   const navigateTo = (nextPage) => {
     setRoomError('');
@@ -126,7 +69,7 @@ function App() {
       await logoutUser();
     } catch (error) {
       console.error('Could not end the login session:', error);
-      logoutNotice = 'Could not contact the backend to end your session. Refresh may sign you in again.';
+      logoutNotice = 'Could not contact the backend to end your session.';
     }
 
     try {
@@ -134,7 +77,6 @@ function App() {
       localStorage.removeItem('cravematch_active_room');
     } catch (error) {
       console.error('Could not clear the saved screen:', error);
-      logoutNotice = 'Could not clear the saved screen from this browser.';
     }
 
     clearAllCookiesAndSession();
@@ -172,19 +114,14 @@ function App() {
   const handleCreateSession = async () => {
     setRoomError('');
     try {
-      const response = await fetch('http://localhost:5000/api/rooms/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          host: currentUser.name || 'Host',
-          email: currentUser.email || '',
-        }),
+      const data = await createRoom({
+        host: currentUser.name || 'Host',
+        email: currentUser.email || '',
       });
-      const data = await response.json();
-      if (response.ok && data.code) setActiveRoom(data.code);
-      else setRoomError(data.message || 'Server replied without a room code.');
-    } catch {
-      setRoomError('Cannot reach the server. Make sure node server.js is running.');
+      if (data.code) setActiveRoom(data.code);
+      else setRoomError('Server replied without a room code.');
+    } catch (error) {
+      setRoomError(error.message || 'Cannot reach the server. Make sure node server.js is running.');
     }
   };
 
@@ -193,26 +130,16 @@ function App() {
     const cleanedCode = code.trim().toUpperCase();
     if (!cleanedCode) return;
     try {
-      const response = await fetch(`http://localhost:5000/api/rooms/${cleanedCode}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: currentUser.name, email: currentUser.email }),
+      const data = await joinRoom(cleanedCode, {
+        name: currentUser.name,
+        email: currentUser.email,
       });
-      const data = await response.json();
-      if (response.ok && data.code) setActiveRoom(data.code);
-      else setRoomError(data.message || 'Room not found.');
-    } catch {
-      setRoomError('Cannot reach the server. Make sure node server.js is running.');
+      if (data.code) setActiveRoom(data.code);
+      else setRoomError('Room not found.');
+    } catch (error) {
+      setRoomError(error.message || 'Room not found.');
     }
   };
-
-  if (restoringSession) {
-    return (
-      <main className="page-container" aria-live="polite">
-        Restoring your session...
-      </main>
-    );
-  }
 
   // Active Room Lobby
   if (currentUser && activeRoom) {
@@ -226,6 +153,7 @@ function App() {
             setActiveRoom(null);
             setPage('home');
           }}
+          onSwitchRoom={(newCode) => setActiveRoom(newCode)}
           onNavigate={navigateTo}
           onSaveHistory={handleSaveHistory}
         />
@@ -308,7 +236,7 @@ function App() {
     );
   }
 
-  // Public Views
+  // Public Views (Always opens on WelcomeView)
   return (
     <div className="app-shell">
       <TopNav currentUser={null} page={page} onNavigate={navigateTo} />

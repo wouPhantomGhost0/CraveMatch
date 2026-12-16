@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Sparkles } from 'lucide-react';
+import { ArrowLeft, BarChart3, RotateCcw, Sparkles } from 'lucide-react';
 
 export default function ResultsView({
   rankedResults,
@@ -12,7 +12,9 @@ export default function ResultsView({
   deadline,
   currentMemberVoteStatus,
   currentMemberVoteProgress = 0,
+  startingNewRound = false,
   onContinueVoting,
+  onStartNewRound,
   onOpenAnalytics,
   onReturnToLobby,
 }) {
@@ -241,7 +243,22 @@ export default function ResultsView({
       )}
 
       <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-        <button type="button" className="cm-btn-orange" onClick={onOpenAnalytics}>
+        {onStartNewRound && (
+          <button
+            type="button"
+            className="cm-btn-orange"
+            disabled={startingNewRound}
+            onClick={onStartNewRound}
+          >
+            <RotateCcw size={17} />
+            {startingNewRound ? 'CREATING NEW ROOM...' : 'NEW ROUND WITH GROUP'}
+          </button>
+        )}
+        <button
+          type="button"
+          className={onStartNewRound ? 'cm-btn-outline' : 'cm-btn-orange'}
+          onClick={onOpenAnalytics}
+        >
           <BarChart3 size={18} /> GROUP ANALYTICS
         </button>
         <button type="button" className="cm-btn-outline" onClick={onReturnToLobby}>

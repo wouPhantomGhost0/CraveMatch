@@ -3,8 +3,12 @@ import AnalyticsView from './roomLobby/AnalyticsView';
 import {
   completeRoomVote,
   computeRoomMatch,
+  createRoom,
+  joinRoom,
+  leaveRoom,
   startRoomVoting,
   submitSpotVote,
+  updateMemberPreferences,
   updateMemberReadiness,
   updateRoomSettings,
 } from './api';
@@ -27,7 +31,14 @@ import {
 const QUICK_WANTS = ['Chicken', 'Ramen', 'Pizza', 'Coffee', 'Milktea', 'Silog', 'Burgers'];
 const QUICK_RESTRICTIONS = ['Pork', 'Shellfish', 'Gluten', 'Peanuts', 'Dairy', 'Eggs', 'Spicy'];
 
-function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNotification }) {
+function RoomLobby({
+  roomCode,
+  currentUser,
+  onLeaveRoom,
+  onSwitchRoom,
+  onSaveHistory,
+  onPushNotification,
+}) {
   const [subView, setSubView] = useState('lobby');
   const [analyticsTab, setAnalyticsTab] = useState('prematch');
 
@@ -60,6 +71,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
   const [updatingReadiness, setUpdatingReadiness] = useState(false);
   const [prefsSaved, setPrefsSaved] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [startingNewRound, setStartingNewRound] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const finalizingMatchRef = useRef(false);
 
@@ -215,23 +227,10 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     setLeaving(true);
     setLobbyError('');
     try {
-      const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/leave`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: currentUser.name,
-          email: currentUser.email,
-        }),
-      });
-
-      if (response.ok) {
-        onLeaveRoom();
-      } else {
-        const data = await response.json();
-        setLobbyError(data.message || 'Could not leave room.');
-      }
-    } catch {
-      setLobbyError('Server error leaving room.');
+      await leaveRoom(roomCode, currentUser);
+      onLeaveRoom();
+    } catch (error) {
+      setLobbyError(error.message || 'Could not leave room.');
     } finally {
       setLeaving(false);
     }
@@ -239,21 +238,8 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
 
   const handleRemoveMember = async (member) => {
     try {
-      const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/leave`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: member.name,
-          email: member.email,
-        }),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (!data.deleted) setRoom(data);
-      } else {
-        const data = await response.json();
-        setLobbyError(data.message || 'Could not remove member.');
-      }
+      const data = await leaveRoom(roomCode, member);
+      if (!data.deleted) setRoom(data);
     } catch (error) {
       setLobbyError(error.message || 'Could not remove member.');
     }
@@ -272,21 +258,11 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     setInviting(true);
     setLobbyError('');
     try {
-      const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanedEmail }),
-      });
-      const data = await response.json();
-
-      if (response.ok) {
-        setRoom(data);
-        setInviteInput('');
-      } else {
-        setLobbyError(data.message || 'No registered account found with that Gmail.');
-      }
-    } catch {
-      setLobbyError('Server error adding member.');
+      const data = await joinRoom(roomCode, { email: cleanedEmail });
+      setRoom(data);
+      setInviteInput('');
+    } catch (error) {
+      setLobbyError(error.message || 'No registered account found with that Gmail.');
     } finally {
       setInviting(false);
     }
@@ -333,29 +309,19 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     setLobbyError('');
     localStorage.setItem(`cm_wants_${roomCode}_${currentUser?.name}`, JSON.stringify(wantsToTry));
     try {
-      const response = await fetch(`http://localhost:5000/api/rooms/${roomCode}/preferences`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: currentUser.name,
-          email: currentUser.email,
-          budget: budget.trim(),
-          wantsToTry,
-          cannotEat,
-          location: locationPref.trim(),
-        }),
+      const data = await updateMemberPreferences(roomCode, {
+        name: currentUser.name,
+        email: currentUser.email,
+        budget: budget.trim(),
+        wantsToTry,
+        cannotEat,
+        location: locationPref.trim(),
       });
-      const data = await response.json();
-      if (response.ok) {
-        setRoom(data);
-        setPrefsSaved(true);
-        return data;
-      } else {
-        setLobbyError(data.message || 'Could not save preferences.');
-        return null;
-      }
-    } catch {
-      setLobbyError('Server error saving preferences.');
+      setRoom(data);
+      setPrefsSaved(true);
+      return data;
+    } catch (error) {
+      setLobbyError(error.message || 'Could not save preferences.');
       return null;
     } finally {
       setSavingPrefs(false);
@@ -370,6 +336,45 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
 
   const handleOpenResults = () => {
     setSubView('results');
+  };
+
+  const handleStartNewRound = async () => {
+    if (!room || startingNewRound) return;
+    setStartingNewRound(true);
+    setLobbyError('');
+    try {
+      const newRoom = await createRoom({
+        host: currentUser?.name || room.host,
+        email: currentUser?.email || '',
+        location: locationPref || room.location || 'Digos City',
+        members: (room.members || []).map((m) => ({
+          name: m.name,
+          email: m.email,
+          budget: m.budget || '',
+          wantsToTry: Array.isArray(m.wantsToTry) ? m.wantsToTry : [],
+          cannotEat: Array.isArray(m.cannotEat) ? m.cannotEat : [],
+        })),
+      });
+
+      if (onPushNotification) {
+        onPushNotification({
+          title: `New Round Started (${newRoom.code})`,
+          message: `Carried over ${newRoom.members?.length || 1} group member(s) & preferences from ${roomCode}.`,
+        });
+      }
+
+      if (onSwitchRoom) {
+        setSubView('lobby');
+        setRankedResults([]);
+        setAiSummary('');
+        setSpotIndex(0);
+        onSwitchRoom(newRoom.code);
+      }
+    } catch (error) {
+      setLobbyError(error.message || 'Could not start a new round with this group.');
+    } finally {
+      setStartingNewRound(false);
+    }
   };
 
   const handleFinishVoting = async () => {
@@ -506,7 +511,9 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
           totalMembers={totalMembers}
           deadline={deadline}
           currentMemberVoteStatus={currentMemberVoteStatus}
+          startingNewRound={startingNewRound}
           onContinueVoting={() => setSubView('rate')}
+          onStartNewRound={handleStartNewRound}
           onOpenAnalytics={() => {
             setAnalyticsTab('prematch');
             setSubView('analytics');
@@ -556,6 +563,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         deadline={deadline}
         currentMemberVoteStatus={currentMemberVoteStatus}
         currentMemberVoteProgress={currentMember?.voteProgress || 0}
+        startingNewRound={startingNewRound}
         onContinueVoting={() => {
           if ((currentMember?.voteProgress || 0) >= votingDeck.length) {
             handleFinishVoting();
@@ -564,6 +572,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
             setSubView('rate');
           }
         }}
+        onStartNewRound={handleStartNewRound}
         onOpenAnalytics={() => {
           setAnalyticsTab('prematch');
           setSubView('analytics');
@@ -604,7 +613,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
     );
   }
 
- // ==================== SUBVIEW 1: LOBBY ROOM ====================
+  // ==================== SUBVIEW 1: LOBBY ROOM ====================
   return (
     <main className="page-container">
       <LobbyHeader
@@ -752,7 +761,7 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         </div>
       )}
 
-      {/* Minimalist Bottom Bar: Group Analytics & Save Preferences */}
+      {/* Minimalist Bottom Bar: Group Analytics */}
       <div
         style={{
           marginTop: '1.75rem',
@@ -775,7 +784,6 @@ function RoomLobby({ roomCode, currentUser, onLeaveRoom, onSaveHistory, onPushNo
         >
           GROUP ANALYTICS
         </button>
-
       </div>
     </main>
   );
